@@ -21,6 +21,7 @@ type AuthController struct {
 type signupRequest struct {
 	Name                  string `json:"name"`
 	Email                 string `json:"email"`
+	CountryCode           string `json:"country_code"`
 	Phone                 string `json:"phone"`
 	BatchID               string `json:"batch_id"`
 	BatchName             string `json:"batch_name"`
@@ -41,7 +42,7 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 
 	name := validation.SanitizeText(req.Name)
 	email := validation.NormalizeEmail(req.Email)
-	phone, phoneOK := validation.NormalizePhone(req.Phone)
+	phone, phoneErr := validation.NormalizePhoneForCountry(req.CountryCode, req.Phone)
 	batchID := validation.SanitizeText(req.BatchID)
 	batchName := validation.NormalizeBatchName(req.BatchName)
 
@@ -51,8 +52,8 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 	if !validation.IsValidEmail(email) {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid email address.")
 	}
-	if !phoneOK {
-		return views.Error(ctx, fiber.StatusBadRequest, "Phone number must contain 10 to 15 digits.")
+	if phoneErr != "" {
+		return views.Error(ctx, fiber.StatusBadRequest, phoneErr)
 	}
 	if !validation.IsValidUUID(batchID) && !validation.IsValidBatchName(batchName) {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please select a batch or enter a valid batch name (uppercase letters and numbers, no spaces).")

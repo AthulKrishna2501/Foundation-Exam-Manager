@@ -9,11 +9,35 @@ interface Props {
   onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
 }
 
+interface CountryPhoneOption {
+  code: string;
+  label: string;
+  minDigits: number;
+  maxDigits: number;
+  placeholder: string;
+}
+
+const COUNTRY_PHONE_OPTIONS: CountryPhoneOption[] = [
+  { code: '+91', label: 'IN (+91)', minDigits: 10, maxDigits: 10, placeholder: '10-digit number' },
+  { code: '+971', label: 'AE (+971)', minDigits: 9, maxDigits: 9, placeholder: '9-digit number' },
+  { code: '+966', label: 'SA (+966)', minDigits: 9, maxDigits: 9, placeholder: '9-digit number' },
+  { code: '+974', label: 'QA (+974)', minDigits: 8, maxDigits: 8, placeholder: '8-digit number' },
+  { code: '+968', label: 'OM (+968)', minDigits: 8, maxDigits: 8, placeholder: '8-digit number' },
+  { code: '+965', label: 'KW (+965)', minDigits: 8, maxDigits: 8, placeholder: '8-digit number' },
+  { code: '+973', label: 'BH (+973)', minDigits: 8, maxDigits: 8, placeholder: '8-digit number' },
+  { code: '+1', label: 'US (+1)', minDigits: 10, maxDigits: 10, placeholder: '10-digit number' },
+  { code: '+44', label: 'UK (+44)', minDigits: 10, maxDigits: 10, placeholder: '10-digit number' },
+  { code: '+65', label: 'SG (+65)', minDigits: 8, maxDigits: 8, placeholder: '8-digit number' },
+  { code: '+61', label: 'AU (+61)', minDigits: 9, maxDigits: 9, placeholder: '9-digit number' },
+  { code: '+49', label: 'DE (+49)', minDigits: 10, maxDigits: 11, placeholder: '10–11 digit number' },
+];
+
 export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onToast }) => {
   const [localBatches, setLocalBatches] = useState<Batch[]>(batches);
   const [isExisting, setIsExisting] = useState(true);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [countryCode, setCountryCode] = useState('+91');
   const [phone, setPhone] = useState('');
   const [batchId, setBatchId] = useState('');
   const [batchInput, setBatchInput] = useState('');
@@ -54,8 +78,21 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
       ? 'bg-sky-500'
       : 'bg-emerald-500';
 
+  const selectedCountry =
+    COUNTRY_PHONE_OPTIONS.find((c) => c.code === countryCode) || COUNTRY_PHONE_OPTIONS[0];
+  const phoneValid =
+    phone.length >= selectedCountry.minDigits && phone.length <= selectedCountry.maxDigits;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!phoneValid) {
+      const expected =
+        selectedCountry.minDigits === selectedCountry.maxDigits
+          ? `${selectedCountry.minDigits}`
+          : `${selectedCountry.minDigits}–${selectedCountry.maxDigits}`;
+      onToast(`Mobile number for ${selectedCountry.code} must be ${expected} digits.`, 'error');
+      return;
+    }
     if (!passwordValid) {
       onToast('Password must be 8+ characters with letters, numbers, and a special character (no spaces).', 'error');
       return;
@@ -72,6 +109,7 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
         body: JSON.stringify({
           name,
           email,
+          country_code: countryCode,
           phone,
           batch_id: batchId,
           batch_name: batchInput,
@@ -222,14 +260,49 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                   <label className="block text-slate-300 text-xs font-medium mb-1">
                     Mobile Number <span className="text-rose-400">*</span>
                   </label>
-                  <input
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-                  />
+                  <div className="flex gap-2">
+                    <select
+                      aria-label="Country code"
+                      value={countryCode}
+                      onChange={(e) => {
+                        const nextCode = e.target.value;
+                        setCountryCode(nextCode);
+                        const nextRule =
+                          COUNTRY_PHONE_OPTIONS.find((c) => c.code === nextCode) || COUNTRY_PHONE_OPTIONS[0];
+                        setPhone((prev) => prev.replace(/\D/g, '').slice(0, nextRule.maxDigits));
+                      }}
+                      className="w-28 shrink-0 px-2 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-xs focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                    >
+                      {COUNTRY_PHONE_OPTIONS.map((c) => (
+                        <option key={c.code} value={c.code} className="bg-[#121622] text-slate-200">
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      required
+                      minLength={selectedCountry.minDigits}
+                      maxLength={selectedCountry.maxDigits}
+                      value={phone}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, selectedCountry.maxDigits);
+                        setPhone(digits);
+                      }}
+                      placeholder={selectedCountry.placeholder}
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                    />
+                  </div>
+                  {phone.length > 0 && !phoneValid && (
+                    <p className="text-[11px] text-amber-400 mt-1">
+                      Enter{' '}
+                      {selectedCountry.minDigits === selectedCountry.maxDigits
+                        ? selectedCountry.minDigits
+                        : `${selectedCountry.minDigits}–${selectedCountry.maxDigits}`}{' '}
+                      digits ({phone.length}/{selectedCountry.maxDigits})
+                    </p>
+                  )}
                 </div>
               </div>
 

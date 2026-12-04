@@ -69,3 +69,20 @@ func TestSanitizeAndMeetLink(t *testing.T) {
 		t.Fatal("expected javascript url to fail")
 	}
 }
+
+func TestNormalizePhoneForCountry(t *testing.T) {
+	got, errMsg := NormalizePhoneForCountry("+91", "9876543210")
+	if errMsg != "" || got != "919876543210" {
+		t.Fatalf("unexpected India phone: %q, err=%q", got, errMsg)
+	}
+	if _, errMsg := NormalizePhoneForCountry("+91", "12345"); errMsg == "" {
+		t.Fatal("expected short India phone to fail")
+	}
+	gotUAE, errMsg := NormalizePhoneForCountry("+971", "501234567")
+	if errMsg != "" || gotUAE != "971501234567" {
+		t.Fatalf("unexpected UAE phone: %q, err=%q", gotUAE, errMsg)
+	}
+	if _, errMsg := NormalizePhoneForCountry("+971", "5012345678"); errMsg == "" {
+		t.Fatal("expected 10-digit UAE phone to fail")
+	}
+}
