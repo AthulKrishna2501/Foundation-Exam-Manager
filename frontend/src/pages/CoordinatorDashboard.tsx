@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { DatePicker } from '../components/DatePicker';
 import { CoordinatorExamRequest, CoordinatorQuestionSet, NotificationItem, StudentReview, UserProfile } from '../types';
 
 interface Props {
@@ -591,11 +592,12 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                     onChange={(e) => setSearch(e.target.value)}
                     className="w-full sm:w-56 px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                   />
-                  <input
-                    type="date"
+                  <DatePicker
                     value={dateFilter}
-                    onChange={(e) => setDateFilter(e.target.value)}
-                    className="px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                    onChange={setDateFilter}
+                    placeholder="Filter by date"
+                    clearable
+                    className="w-44"
                   />
                   {(search || statusFilter !== 'ALL' || dateFilter) && (
                     <button

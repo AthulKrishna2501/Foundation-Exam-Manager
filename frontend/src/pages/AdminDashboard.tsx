@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { DatePicker } from '../components/DatePicker';
 import { StatusBadge } from '../components/StatusBadge';
 import { AdminOverview, Batch, CoordinatorSummary, Exam, ExamCoordinator, LiveExamProgress, QuestionSet, StudentReview, UserProfile } from '../types';
 
@@ -2433,12 +2434,10 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs text-slate-300 mb-1">Exam Date</label>
-                <input
-                  type="date"
-                  required
+                <DatePicker
                   value={dateInput}
-                  onChange={(e) => setDateInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                  onChange={setDateInput}
+                  placeholder="Select exam date"
                 />
               </div>
               <div>
