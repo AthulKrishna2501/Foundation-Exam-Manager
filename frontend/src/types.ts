@@ -122,6 +122,9 @@ export interface StudentReview {
   meet_link: string;
   theory_score: number | null;
   practical_score: number | null;
+  practical_start_time: string;
+  practical_end_time: string;
+  recording_link: string;
   result: 'PENDING' | 'PASS' | 'FAIL';
   questions_asked: string;
   feedback: string;

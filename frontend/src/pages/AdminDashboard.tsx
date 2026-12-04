@@ -2009,6 +2009,34 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
               </div>
             </div>
 
+            {(reviewDetailTarget.practical_start_time ||
+              reviewDetailTarget.practical_end_time ||
+              reviewDetailTarget.recording_link) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-lg bg-[#121622] border border-slate-800 p-3">
+                  <div className="text-slate-400">Practical Time</div>
+                  <div className="text-white font-semibold mt-0.5">
+                    {reviewDetailTarget.practical_start_time || '—'} – {reviewDetailTarget.practical_end_time || '—'}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#121622] border border-slate-800 p-3">
+                  <div className="text-slate-400">Meeting Recording</div>
+                  {reviewDetailTarget.recording_link ? (
+                    <a
+                      href={reviewDetailTarget.recording_link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-indigo-400 hover:underline font-semibold mt-0.5 block truncate"
+                    >
+                      {reviewDetailTarget.recording_link}
+                    </a>
+                  ) : (
+                    <div className="text-slate-500 mt-0.5">—</div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <div className="text-xs font-semibold text-slate-300">Questions Asked</div>
               <div className="rounded-lg bg-[#121622] border border-slate-800 p-3 text-xs text-slate-300 whitespace-pre-wrap min-h-[56px]">

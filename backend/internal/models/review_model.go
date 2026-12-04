@@ -85,8 +85,9 @@ func (m *ReviewModel) ListByExam(ctx context.Context, examID string) ([]StudentR
 			sr.id, sr.exam_id, e.sheet_name, TO_CHAR(e.exam_date, 'YYYY-MM-DD'),
 			sr.coordinator_id, u.name, u.email,
 			sr.student_name, sr.batch_name, sr.meet_link,
-			sr.theory_score, sr.practical_score, sr.result,
-			sr.questions_asked, sr.feedback, sr.status, sr.evaluated_at, sr.created_at
+			sr.theory_score, sr.practical_score,
+			sr.practical_start_time, sr.practical_end_time, sr.recording_link,
+			sr.result, sr.questions_asked, sr.feedback, sr.status, sr.evaluated_at, sr.created_at
 		FROM student_reviews sr
 		JOIN exams e ON e.id = sr.exam_id
 		JOIN users u ON u.id = sr.coordinator_id
@@ -105,8 +106,9 @@ func (m *ReviewModel) ListByExam(ctx context.Context, examID string) ([]StudentR
 			&sr.ID, &sr.ExamID, &sr.ExamName, &sr.ExamDate,
 			&sr.CoordinatorID, &sr.CoordinatorName, &sr.CoordinatorEmail,
 			&sr.StudentName, &sr.BatchName, &sr.MeetLink,
-			&sr.TheoryScore, &sr.PracticalScore, &sr.Result,
-			&sr.QuestionsAsked, &sr.Feedback, &sr.Status, &sr.EvaluatedAt, &sr.CreatedAt,
+			&sr.TheoryScore, &sr.PracticalScore,
+			&sr.PracticalStartTime, &sr.PracticalEndTime, &sr.RecordingLink,
+			&sr.Result, &sr.QuestionsAsked, &sr.Feedback, &sr.Status, &sr.EvaluatedAt, &sr.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -121,8 +123,9 @@ func (m *ReviewModel) ListByCoordinator(ctx context.Context, coordID string) ([]
 			sr.id, sr.exam_id, e.sheet_name, TO_CHAR(e.exam_date, 'YYYY-MM-DD'),
 			sr.coordinator_id, u.name, u.email,
 			sr.student_name, sr.batch_name, sr.meet_link,
-			sr.theory_score, sr.practical_score, sr.result,
-			sr.questions_asked, sr.feedback, sr.status, sr.evaluated_at, sr.created_at
+			sr.theory_score, sr.practical_score,
+			sr.practical_start_time, sr.practical_end_time, sr.recording_link,
+			sr.result, sr.questions_asked, sr.feedback, sr.status, sr.evaluated_at, sr.created_at
 		FROM student_reviews sr
 		JOIN exams e ON e.id = sr.exam_id
 		JOIN users u ON u.id = sr.coordinator_id
@@ -141,8 +144,9 @@ func (m *ReviewModel) ListByCoordinator(ctx context.Context, coordID string) ([]
 			&sr.ID, &sr.ExamID, &sr.ExamName, &sr.ExamDate,
 			&sr.CoordinatorID, &sr.CoordinatorName, &sr.CoordinatorEmail,
 			&sr.StudentName, &sr.BatchName, &sr.MeetLink,
-			&sr.TheoryScore, &sr.PracticalScore, &sr.Result,
-			&sr.QuestionsAsked, &sr.Feedback, &sr.Status, &sr.EvaluatedAt, &sr.CreatedAt,
+			&sr.TheoryScore, &sr.PracticalScore,
+			&sr.PracticalStartTime, &sr.PracticalEndTime, &sr.RecordingLink,
+			&sr.Result, &sr.QuestionsAsked, &sr.Feedback, &sr.Status, &sr.EvaluatedAt, &sr.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -174,22 +178,25 @@ func (m *ReviewModel) UpdateMeetLink(ctx context.Context, reviewID, coordID, mee
 	return err
 }
 
-func (m *ReviewModel) Evaluate(ctx context.Context, reviewID, coordID string, theoryScore, practicalScore int, result, questions, feedback string) error {
+func (m *ReviewModel) Evaluate(ctx context.Context, reviewID, coordID string, theoryScore, practicalScore int, practicalStartTime, practicalEndTime, recordingLink, result, questions, feedback string) error {
 	var studentName string
 	err := m.Pool.QueryRow(ctx, `
 		UPDATE student_reviews
 		SET
 			theory_score = $1,
 			practical_score = $2,
-			result = $3,
-			questions_asked = $4,
-			feedback = $5,
+			practical_start_time = $3,
+			practical_end_time = $4,
+			recording_link = $5,
+			result = $6,
+			questions_asked = $7,
+			feedback = $8,
 			status = 'COMPLETED',
 			evaluated_at = NOW(),
 			updated_at = NOW()
-		WHERE id = $6 AND coordinator_id = $7
+		WHERE id = $9 AND coordinator_id = $10
 		RETURNING student_name
-	`, theoryScore, practicalScore, result, questions, feedback, reviewID, coordID).Scan(&studentName)
+	`, theoryScore, practicalScore, practicalStartTime, practicalEndTime, recordingLink, result, questions, feedback, reviewID, coordID).Scan(&studentName)
 	if err != nil {
 		return ErrNotFound
 	}

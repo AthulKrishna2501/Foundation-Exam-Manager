@@ -18,11 +18,14 @@ type updateMeetLinkRequest struct {
 }
 
 type evaluateReviewRequest struct {
-	TheoryScore    int    `json:"theory_score"`
-	PracticalScore int    `json:"practical_score"`
-	Result         string `json:"result"`
-	QuestionsAsked string `json:"questions_asked"`
-	Feedback       string `json:"feedback"`
+	TheoryScore        int    `json:"theory_score"`
+	PracticalScore     int    `json:"practical_score"`
+	PracticalStartTime string `json:"practical_start_time"`
+	PracticalEndTime   string `json:"practical_end_time"`
+	RecordingLink      string `json:"recording_link"`
+	Result             string `json:"result"`
+	QuestionsAsked     string `json:"questions_asked"`
+	Feedback           string `json:"feedback"`
 }
 
 // ListMyReviews returns all student reviews assigned to the logged-in coordinator.
@@ -89,13 +92,20 @@ func (c *CoordinatorController) EvaluateReview(ctx *fiber.Ctx) error {
 		return views.Error(ctx, fiber.StatusBadRequest, "Scores cannot be negative.")
 	}
 
+	practicalStartTime := validation.SanitizeText(req.PracticalStartTime)
+	practicalEndTime := validation.SanitizeText(req.PracticalEndTime)
+	recordingLink := validation.SanitizeText(req.RecordingLink)
+	if recordingLink != "" && !validation.IsValidURL(recordingLink) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid meeting recording URL (https://...).")
+	}
+
 	questions := validation.SanitizeMultiline(req.QuestionsAsked)
 	feedback := validation.SanitizeMultiline(req.Feedback)
 	if questions == "" || feedback == "" {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please record the questions asked and student feedback.")
 	}
 
-	if err := c.Reviews.Evaluate(reqCtx, reviewID, user.ID, req.TheoryScore, req.PracticalScore, result, questions, feedback); err != nil {
+	if err := c.Reviews.Evaluate(reqCtx, reviewID, user.ID, req.TheoryScore, req.PracticalScore, practicalStartTime, practicalEndTime, recordingLink, result, questions, feedback); err != nil {
 		return views.Error(ctx, fiber.StatusNotFound, "Assigned student review not found.")
 	}
 

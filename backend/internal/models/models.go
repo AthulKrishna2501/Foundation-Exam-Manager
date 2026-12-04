@@ -130,9 +130,12 @@ type StudentReview struct {
 	StudentName      string     `json:"student_name"`
 	BatchName        string     `json:"batch_name"`
 	MeetLink         string     `json:"meet_link"`
-	TheoryScore      *int       `json:"theory_score"`
-	PracticalScore   *int       `json:"practical_score"`
-	Result           string     `json:"result"`
+	TheoryScore        *int       `json:"theory_score"`
+	PracticalScore     *int       `json:"practical_score"`
+	PracticalStartTime string     `json:"practical_start_time"`
+	PracticalEndTime   string     `json:"practical_end_time"`
+	RecordingLink      string     `json:"recording_link"`
+	Result             string     `json:"result"`
 	QuestionsAsked   string     `json:"questions_asked"`
 	Feedback         string     `json:"feedback"`
 	Status           string     `json:"status"`

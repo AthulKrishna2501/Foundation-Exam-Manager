@@ -37,6 +37,9 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
   const [evalTarget, setEvalTarget] = useState<StudentReview | null>(null);
   const [theoryScore, setTheoryScore] = useState('0');
   const [practicalScore, setPracticalScore] = useState('0');
+  const [practicalStartTime, setPracticalStartTime] = useState('');
+  const [practicalEndTime, setPracticalEndTime] = useState('');
+  const [recordingLink, setRecordingLink] = useState('');
   const [evalResult, setEvalResult] = useState<'PASS' | 'FAIL'>('PASS');
   const [questionsAsked, setQuestionsAsked] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -137,6 +140,9 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
     setEvalTarget(rev);
     setTheoryScore(rev.theory_score !== null ? String(rev.theory_score) : '0');
     setPracticalScore(rev.practical_score !== null ? String(rev.practical_score) : '0');
+    setPracticalStartTime(rev.practical_start_time || '');
+    setPracticalEndTime(rev.practical_end_time || '');
+    setRecordingLink(rev.recording_link || '');
     setEvalResult(rev.result === 'FAIL' ? 'FAIL' : 'PASS');
     setQuestionsAsked(rev.questions_asked || '');
     setFeedback(rev.feedback || '');
@@ -152,6 +158,9 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
         body: JSON.stringify({
           theory_score: parseInt(theoryScore, 10) || 0,
           practical_score: parseInt(practicalScore, 10) || 0,
+          practical_start_time: practicalStartTime.trim(),
+          practical_end_time: practicalEndTime.trim(),
+          recording_link: recordingLink.trim(),
           result: evalResult,
           questions_asked: questionsAsked,
           feedback,
@@ -932,6 +941,38 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                   <option value="FAIL">Fail</option>
                 </select>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Practical Question Start Time</label>
+                <input
+                  type="time"
+                  value={practicalStartTime}
+                  onChange={(e) => setPracticalStartTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Practical Question End Time</label>
+                <input
+                  type="time"
+                  value={practicalEndTime}
+                  onChange={(e) => setPracticalEndTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Meeting Recording Link</label>
+              <input
+                type="url"
+                value={recordingLink}
+                onChange={(e) => setRecordingLink(e.target.value)}
+                placeholder="https://drive.google.com/..."
+                className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white placeholder:text-slate-500"
+              />
             </div>
 
             <div>
