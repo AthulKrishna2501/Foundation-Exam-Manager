@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
-import { AdminOverview, CoordinatorSummary, Exam, ExamCoordinator, StudentReview, UserProfile } from '../types';
+import { AdminOverview, Batch, CoordinatorSummary, Exam, ExamCoordinator, StudentReview, UserProfile } from '../types';
 
 interface Props {
   user: UserProfile;
@@ -44,6 +44,8 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [activeExamId, setActiveExamId] = useState<string | null>(null);
   const [examCoords, setExamCoords] = useState<ExamCoordinator[]>([]);
   const [coordSearch, setCoordSearch] = useState('');
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [batchDropdownOpen, setBatchDropdownOpen] = useState(false);
   const [batchInput, setBatchInput] = useState('');
   const [typeInput, setTypeInput] = useState<'Main' | 'Mock' | 'Reattempt'>('Main');
   const [dateInput, setDateInput] = useState(() => new Date().toISOString().split('T')[0]);
@@ -189,6 +191,9 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
 
   useEffect(() => {
     loadAll(filter, debouncedSearch);
+    apiRequest<{ batches: Batch[] }>('/batches')
+      .then((res) => setBatches(res.batches || []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -869,16 +874,71 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                   <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                     1. Create New Exam
                   </div>
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1">Batch Code</label>
-                    <input
-                      type="text"
-                      required
-                      value={batchInput}
-                      onChange={(e) => setBatchInput(e.target.value)}
-                      placeholder="e.g. FP138 or BCK316"
-                      className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
-                    />
+                  <div className="relative">
+                    <label className="block text-xs text-slate-300 mb-1">Batch Name</label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        required
+                        value={batchInput}
+                        onFocus={() => setBatchDropdownOpen(true)}
+                        onBlur={() => setTimeout(() => setBatchDropdownOpen(false), 150)}
+                        onChange={(e) => {
+                          setBatchInput(e.target.value);
+                          setBatchDropdownOpen(true);
+                        }}
+                        placeholder="Select or type batch (e.g. FP138)"
+                        className="w-full pl-3.5 pr-9 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setBatchDropdownOpen((prev) => !prev);
+                        }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">
+                          {batchDropdownOpen ? 'expand_less' : 'expand_more'}
+                        </span>
+                      </button>
+                    </div>
+                    {batchDropdownOpen && (
+                      <div className="absolute z-20 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-lg bg-[#121622] border border-slate-700 shadow-xl py-1">
+                        {batches
+                          .filter((b) =>
+                            !batchInput.trim() ||
+                            b.batch_name.toLowerCase().includes(batchInput.trim().toLowerCase())
+                          )
+                          .map((b) => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setBatchInput(b.batch_name);
+                                setBatchDropdownOpen(false);
+                              }}
+                              className={`w-full text-left px-3.5 py-2 text-xs transition-colors flex items-center justify-between ${
+                                batchInput.toUpperCase() === b.batch_name.toUpperCase()
+                                  ? 'bg-indigo-600/20 text-indigo-300 font-semibold'
+                                  : 'text-slate-200 hover:bg-slate-800'
+                              }`}
+                            >
+                              <span>{b.batch_name}</span>
+                            </button>
+                          ))}
+                        {batchInput.trim() &&
+                          !batches.some(
+                            (b) => b.batch_name.toLowerCase() === batchInput.trim().toLowerCase()
+                          ) && (
+                            <div className="px-3.5 py-2 text-[11px] text-slate-400 border-t border-slate-800">
+                              Use custom batch: <strong className="text-white">{batchInput.trim()}</strong>
+                            </div>
+                          )}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs text-slate-300 mb-1">Exam Type</label>
