@@ -480,9 +480,9 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
               <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-base font-bold text-white">Assigned Question Sets</h2>
+                    <h2 className="font-display text-base font-bold text-white">Assigned Question Sets &amp; Exam Sheets</h2>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Use these questions during your Google Meet student reviews.
+                      Shared by Admin after approval. Open your exam sheet and use these questions during reviews.
                     </p>
                   </div>
                 </div>
@@ -501,6 +501,17 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
                             {qs.question_set_name}
                           </span>
+                          {qs.spreadsheet_url && (
+                            <a
+                              href={qs.spreadsheet_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                            >
+                              <span>Open Sheet</span>
+                              <span className="material-symbols-outlined text-[13px]">open_in_new</span>
+                            </a>
+                          )}
                           <button
                             type="button"
                             title="Copy Questions"

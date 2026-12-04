@@ -169,6 +169,10 @@ func (c *AdminController) ShareExamSheet(ctx *fiber.Ctx) error {
 		}
 	}
 
+	if c.QuestionSets != nil {
+		_ = c.QuestionSets.AssignShuffledToExam(ctx.UserContext(), examID)
+	}
+
 	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"status":          "SHARED",
 		"spreadsheet_url": finalURL,

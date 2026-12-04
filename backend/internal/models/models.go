@@ -152,6 +152,7 @@ type CoordinatorQuestionSet struct {
 	ExamID          string   `json:"exam_id"`
 	ExamName        string   `json:"exam_name"`
 	ExamDate        string   `json:"exam_date"`
+	SpreadsheetURL  string   `json:"spreadsheet_url"`
 	QuestionSetID   string   `json:"question_set_id"`
 	QuestionSetName string   `json:"question_set_name"`
 	Questions       []string `json:"questions"`

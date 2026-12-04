@@ -142,6 +142,7 @@ export interface CoordinatorQuestionSet {
   exam_id: string;
   exam_name: string;
   exam_date: string;
+  spreadsheet_url: string;
   question_set_id: string;
   question_set_name: string;
   questions: string[];

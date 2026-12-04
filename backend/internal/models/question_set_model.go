@@ -217,17 +217,19 @@ func (m *QuestionSetModel) AssignShuffledToExam(ctx context.Context, examID stri
 	return nil
 }
 
-// ListForCoordinator returns the shuffled question sets assigned to the coordinator across active exams.
+// ListForCoordinator returns the shuffled question sets and sheet links for exams where
+// access has been granted (after Admin clicks Approve & Share).
 func (m *QuestionSetModel) ListForCoordinator(ctx context.Context, coordID string) ([]CoordinatorQuestionSet, error) {
 	rows, err := m.Pool.Query(ctx, `
 		SELECT
-			e.id, e.sheet_name, TO_CHAR(e.exam_date, 'YYYY-MM-DD'),
+			e.id, e.sheet_name, TO_CHAR(e.exam_date, 'YYYY-MM-DD'), e.spreadsheet_url,
 			qs.id, qs.name, qs.questions
 		FROM exam_coordinators ec
 		JOIN exams e ON e.id = ec.exam_id
 		JOIN question_sets qs ON qs.id = ec.question_set_id
 		WHERE ec.user_id = $1
 			AND ec.rsvp_status IN ('SELECTED', 'INTERESTED')
+			AND ec.access_granted = TRUE
 			AND e.deleted_at IS NULL
 		ORDER BY e.exam_date DESC, e.created_at DESC
 	`, coordID)
@@ -241,7 +243,7 @@ func (m *QuestionSetModel) ListForCoordinator(ctx context.Context, coordID strin
 		var item CoordinatorQuestionSet
 		var rawJSON []byte
 		if err := rows.Scan(
-			&item.ExamID, &item.ExamName, &item.ExamDate,
+			&item.ExamID, &item.ExamName, &item.ExamDate, &item.SpreadsheetURL,
 			&item.QuestionSetID, &item.QuestionSetName, &rawJSON,
 		); err != nil {
 			return nil, err
