@@ -54,6 +54,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [targetCountInput, setTargetCountInput] = useState('8');
   const [sheetUrlInput, setSheetUrlInput] = useState('');
   const [creatingExam, setCreatingExam] = useState(false);
+  const [createExamModalOpen, setCreateExamModalOpen] = useState(false);
   const [sharingExam, setSharingExam] = useState(false);
   const [deleteExamTarget, setDeleteExamTarget] = useState<Exam | null>(null);
   const [deletingExam, setDeletingExam] = useState(false);
@@ -64,7 +65,9 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [examCoordsPage, setExamCoordsPage] = useState(1);
   const [examReviewsPage, setExamReviewsPage] = useState(1);
   const [examReviews, setExamReviews] = useState<StudentReview[]>([]);
+  const [reviewSearch, setReviewSearch] = useState('');
   const [liveExams, setLiveExams] = useState<LiveExamProgress[]>([]);
+  const [liveSearch, setLiveSearch] = useState('');
   const [studentNamesInput, setStudentNamesInput] = useState('');
   const [assigningStudents, setAssigningStudents] = useState(false);
   const [reviewDetailTarget, setReviewDetailTarget] = useState<StudentReview | null>(null);
@@ -553,6 +556,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
       });
       setBatchInput('');
       setActiveExamId(res.exam.id);
+      setCreateExamModalOpen(false);
       onToast(`Created: ${res.exam.sheet_name}`, 'success');
       await loadExams();
     } catch (err: any) {
@@ -908,7 +912,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
 
             {/* Live & Active Exams Progress */}
             <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-base font-bold text-white">
                     Exams Happening Now &amp; Coordinator Progress
@@ -917,18 +921,52 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                     Live overview of active exams, assigned question sets, Meet link readiness, and student review completion.
                   </p>
                 </div>
-                <span className="text-xs text-slate-400">
-                  Active Exams: <strong className="text-white">{liveExams.length}</strong>
-                </span>
+                <div className="flex items-center gap-3 w-full sm:w-auto">
+                  <input
+                    type="text"
+                    placeholder="Search coordinator or exam..."
+                    value={liveSearch}
+                    onChange={(e) => setLiveSearch(e.target.value)}
+                    className="w-full sm:w-64 px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white placeholder-slate-500"
+                  />
+                  <span className="text-xs text-slate-400 whitespace-nowrap">
+                    Active: <strong className="text-white">{liveExams.length}</strong>
+                  </span>
+                </div>
               </div>
 
-              {liveExams.length === 0 ? (
-                <div className="py-6 text-center text-sm text-slate-500">
-                  No active or ongoing exams right now.
-                </div>
-              ) : (
+              {(() => {
+                const q = liveSearch.trim().toLowerCase();
+                const filteredLive = !q
+                  ? liveExams
+                  : liveExams
+                      .map((le) => {
+                        const examMatch =
+                          le.sheet_name.toLowerCase().includes(q) ||
+                          le.batch_name.toLowerCase().includes(q);
+                        const matchingCoords = le.coordinators.filter(
+                          (c) =>
+                            c.coordinator_name.toLowerCase().includes(q) ||
+                            c.coordinator_email.toLowerCase().includes(q) ||
+                            c.question_set_name.toLowerCase().includes(q)
+                        );
+                        if (examMatch) return le;
+                        if (matchingCoords.length > 0) return { ...le, coordinators: matchingCoords };
+                        return null;
+                      })
+                      .filter((x): x is LiveExamProgress => Boolean(x));
+
+                if (filteredLive.length === 0) {
+                  return (
+                    <div className="py-6 text-center text-sm text-slate-500">
+                      {q ? 'No matching coordinators or exams found.' : 'No active or ongoing exams right now.'}
+                    </div>
+                  );
+                }
+
+                return (
                 <div className="space-y-4">
-                  {liveExams.map((le) => {
+                  {filteredLive.map((le) => {
                     const pct =
                       le.total_students > 0
                         ? Math.round((le.completed_students / le.total_students) * 100)
@@ -1048,7 +1086,8 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                     );
                   })}
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         )}
@@ -1184,155 +1223,33 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
 
         {tab === 'exams' && (
           <div className="space-y-6">
-            <div>
-              <h1 className="font-display text-2xl font-bold text-white tracking-tight">Exam Management</h1>
-              <p className="text-sm text-slate-400 mt-1">
-                Schedule Foundation exams, select coordinators, and share exam spreadsheets.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl font-bold text-white tracking-tight">Exam Management</h1>
+                <p className="text-sm text-slate-400 mt-1">
+                  Select an active exam to manage coordinators, share spreadsheets, and assign student reviews.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateExamModalOpen(true)}
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-lg shadow-indigo-600/20"
+              >
+                <span className="material-symbols-outlined text-base">add</span>
+                Create New Exam
+              </button>
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-              {/* Left: Create Exam + History */}
+              {/* Left: Active Exams Selector */}
               <div className="xl:col-span-4 space-y-5">
-                <form
-                  onSubmit={handleCreateExam}
-                  className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-3"
-                >
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                    1. Create New Exam
-                  </div>
-                  <div className="relative">
-                    <label className="block text-xs text-slate-300 mb-1">Batch Name</label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        required
-                        pattern="[A-Z0-9]+"
-                        title="Uppercase letters and numbers only, no spaces"
-                        value={batchInput}
-                        onFocus={() => setBatchDropdownOpen(true)}
-                        onBlur={() => setTimeout(() => setBatchDropdownOpen(false), 150)}
-                        onChange={(e) => {
-                          const formatted = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-                          setBatchInput(formatted);
-                          setBatchDropdownOpen(true);
-                        }}
-                        placeholder="Select or type batch (e.g. FP138)"
-                        className="w-full pl-3.5 pr-9 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500 uppercase"
-                      />
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setBatchDropdownOpen((prev) => !prev);
-                        }}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">
-                          {batchDropdownOpen ? 'expand_less' : 'expand_more'}
-                        </span>
-                      </button>
-                    </div>
-                    {batchDropdownOpen && (
-                      <div className="absolute z-20 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-lg bg-[#121622] border border-slate-700 shadow-xl py-1">
-                        {batches
-                          .filter((b) =>
-                            !batchInput.trim() ||
-                            b.batch_name.toLowerCase().includes(batchInput.trim().toLowerCase())
-                          )
-                          .map((b) => (
-                            <button
-                              key={b.id}
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                setBatchInput(b.batch_name);
-                                setBatchDropdownOpen(false);
-                              }}
-                              className={`w-full text-left px-3.5 py-2 text-xs transition-colors flex items-center justify-between ${
-                                batchInput.toUpperCase() === b.batch_name.toUpperCase()
-                                  ? 'bg-indigo-600/20 text-indigo-300 font-semibold'
-                                  : 'text-slate-200 hover:bg-slate-800'
-                              }`}
-                            >
-                              <span>{b.batch_name}</span>
-                            </button>
-                          ))}
-                        {batchInput.trim() &&
-                          !batches.some(
-                            (b) => b.batch_name.toLowerCase() === batchInput.trim().toLowerCase()
-                          ) && (
-                            <button
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                setBatchDropdownOpen(false);
-                              }}
-                              className="w-full text-left px-3.5 py-2 text-[11px] text-slate-400 hover:bg-slate-800 border-t border-slate-800"
-                            >
-                              Use custom batch: <strong className="text-white">{batchInput.trim()}</strong>
-                            </button>
-                          )}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1">Exam Type</label>
-                    <select
-                      value={typeInput}
-                      onChange={(e) => setTypeInput(e.target.value as any)}
-                      className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
-                    >
-                      <option value="Main">Foundation Main</option>
-                      <option value="Mock">Foundation Mock</option>
-                      <option value="Reattempt">Foundation Reattempt</option>
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs text-slate-300 mb-1">Exam Date</label>
-                      <input
-                        type="date"
-                        required
-                        value={dateInput}
-                        onChange={(e) => setDateInput(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-300 mb-1">Need Coords</label>
-                      <input
-                        type="number"
-                        min={1}
-                        required
-                        value={targetCountInput}
-                        onChange={(e) => setTargetCountInput(e.target.value)}
-                        onBlur={() => {
-                          if (!targetCountInput || parseInt(targetCountInput, 10) < 1) {
-                            setTargetCountInput('1');
-                          }
-                        }}
-                        className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={creatingExam}
-                    className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-sm font-semibold text-white"
-                  >
-                    {creatingExam ? 'Creating...' : '+ Create Exam'}
-                  </button>
-                </form>
-
                 <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
                   <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
                     Active Exams ({activeExams.length})
                   </div>
-                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
                     {activeExams.length === 0 ? (
-                      <div className="text-sm text-slate-500 py-4 text-center">No active exams. Create one above or view completed exams in All Exams.</div>
+                      <div className="text-sm text-slate-500 py-4 text-center">No active exams. Click &ldquo;Create New Exam&rdquo; above or view completed exams in All Exams.</div>
                     ) : (
                       activeExams.map((ex) => (
                         <div
@@ -1637,26 +1554,60 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                         </div>
                       </form>
 
-                      {examReviews.length > 0 && (
-                        <div className="overflow-x-auto border border-slate-800 rounded-xl">
-                          <table className="w-full text-left border-collapse">
-                            <thead>
-                              <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 bg-[#0a0c12]">
-                                <th className="py-2.5 px-3">Student</th>
-                                <th className="py-2.5 px-3">Coordinator</th>
-                                <th className="py-2.5 px-3">Google Meet Link</th>
-                                <th className="py-2.5 px-3">Scores (T / P)</th>
-                                <th className="py-2.5 px-3">Status</th>
-                                <th className="py-2.5 px-3 text-right">Feedback</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-800/80 text-xs">
-                              {examReviews
-                                .slice(
-                                  (examReviewsPage - 1) * EXAM_REVIEWS_PAGE_SIZE,
-                                  examReviewsPage * EXAM_REVIEWS_PAGE_SIZE
-                                )
-                                .map((rev) => (
+                      {examReviews.length > 0 && (() => {
+                        const rq = reviewSearch.trim().toLowerCase();
+                        const filteredReviews = !rq
+                          ? examReviews
+                          : examReviews.filter(
+                              (rev) =>
+                                rev.student_name.toLowerCase().includes(rq) ||
+                                (rev.coordinator_name || '').toLowerCase().includes(rq) ||
+                                rev.status.toLowerCase().includes(rq)
+                            );
+                        return (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              placeholder="Search by student or coordinator name..."
+                              value={reviewSearch}
+                              onChange={(e) => {
+                                setReviewSearch(e.target.value);
+                                setExamReviewsPage(1);
+                              }}
+                              className="w-full sm:w-72 px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white placeholder-slate-500"
+                            />
+                            <span className="text-xs text-slate-400">
+                              Showing <strong className="text-white">{filteredReviews.length}</strong> of{' '}
+                              <strong className="text-white">{examReviews.length}</strong>
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto border border-slate-800 rounded-xl">
+                            <table className="w-full text-left border-collapse">
+                              <thead>
+                                <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 bg-[#0a0c12]">
+                                  <th className="py-2.5 px-3">Student</th>
+                                  <th className="py-2.5 px-3">Coordinator</th>
+                                  <th className="py-2.5 px-3">Google Meet Link</th>
+                                  <th className="py-2.5 px-3">Scores (T / P)</th>
+                                  <th className="py-2.5 px-3">Status</th>
+                                  <th className="py-2.5 px-3 text-right">Feedback</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-800/80 text-xs">
+                                {filteredReviews.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={6} className="py-6 text-center text-slate-500">
+                                      No matching student or coordinator found.
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  filteredReviews
+                                    .slice(
+                                      (examReviewsPage - 1) * EXAM_REVIEWS_PAGE_SIZE,
+                                      examReviewsPage * EXAM_REVIEWS_PAGE_SIZE
+                                    )
+                                    .map((rev) => (
                                 <tr key={rev.id} className="hover:bg-white/[0.02]">
                                   <td className="py-2.5 px-3 font-medium text-white">{rev.student_name}</td>
                                   <td className="py-2.5 px-3 text-slate-300">{rev.coordinator_name || '—'}</td>
@@ -1734,18 +1685,20 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                                     </button>
                                   </td>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                                )))}
+                              </tbody>
+                            </table>
+                          </div>
+                          {renderPaginationBar(
+                            examReviewsPage,
+                            filteredReviews.length,
+                            EXAM_REVIEWS_PAGE_SIZE,
+                            setExamReviewsPage,
+                            'students'
+                          )}
                         </div>
-                      )}
-                      {renderPaginationBar(
-                        examReviewsPage,
-                        examReviews.length,
-                        EXAM_REVIEWS_PAGE_SIZE,
-                        setExamReviewsPage,
-                        'students'
-                      )}
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -1989,6 +1942,175 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
           </div>
         )}
       </main>
+
+      {/* Create New Exam Modal */}
+      {createExamModalOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !creatingExam && setCreateExamModalOpen(false)}
+        >
+          <form
+            onSubmit={handleCreateExam}
+            className="w-full max-w-md rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-white">Create New Exam</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Schedule a new Foundation exam and notify eligible coordinators.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={creatingExam}
+                onClick={() => setCreateExamModalOpen(false)}
+                className="text-slate-400 hover:text-white text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="relative">
+              <label className="block text-xs text-slate-300 mb-1">Batch Name</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  pattern="[A-Z0-9]+"
+                  title="Uppercase letters and numbers only, no spaces"
+                  value={batchInput}
+                  onFocus={() => setBatchDropdownOpen(true)}
+                  onBlur={() => setTimeout(() => setBatchDropdownOpen(false), 150)}
+                  onChange={(e) => {
+                    const formatted = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                    setBatchInput(formatted);
+                    setBatchDropdownOpen(true);
+                  }}
+                  placeholder="Select or type batch (e.g. FP138)"
+                  className="w-full pl-3.5 pr-9 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500 uppercase"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setBatchDropdownOpen((prev) => !prev);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
+                >
+                  <span className="material-symbols-outlined text-[18px]">
+                    {batchDropdownOpen ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+              </div>
+              {batchDropdownOpen && (
+                <div className="absolute z-20 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-lg bg-[#121622] border border-slate-700 shadow-xl py-1">
+                  {batches
+                    .filter(
+                      (b) =>
+                        !batchInput.trim() ||
+                        b.batch_name.toLowerCase().includes(batchInput.trim().toLowerCase())
+                    )
+                    .map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setBatchInput(b.batch_name);
+                          setBatchDropdownOpen(false);
+                        }}
+                        className={`w-full text-left px-3.5 py-2 text-xs transition-colors flex items-center justify-between ${
+                          batchInput.toUpperCase() === b.batch_name.toUpperCase()
+                            ? 'bg-indigo-600/20 text-indigo-300 font-semibold'
+                            : 'text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        <span>{b.batch_name}</span>
+                      </button>
+                    ))}
+                  {batchInput.trim() &&
+                    !batches.some(
+                      (b) => b.batch_name.toLowerCase() === batchInput.trim().toLowerCase()
+                    ) && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setBatchDropdownOpen(false);
+                        }}
+                        className="w-full text-left px-3.5 py-2 text-[11px] text-slate-400 hover:bg-slate-800 border-t border-slate-800"
+                      >
+                        Use custom batch: <strong className="text-white">{batchInput.trim()}</strong>
+                      </button>
+                    )}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Exam Type</label>
+              <select
+                value={typeInput}
+                onChange={(e) => setTypeInput(e.target.value as any)}
+                className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+              >
+                <option value="Main">Foundation Main</option>
+                <option value="Mock">Foundation Mock</option>
+                <option value="Reattempt">Foundation Reattempt</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Exam Date</label>
+                <input
+                  type="date"
+                  required
+                  value={dateInput}
+                  onChange={(e) => setDateInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Need Coords</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={targetCountInput}
+                  onChange={(e) => setTargetCountInput(e.target.value)}
+                  onBlur={() => {
+                    if (!targetCountInput || parseInt(targetCountInput, 10) < 1) {
+                      setTargetCountInput('1');
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={creatingExam}
+                onClick={() => setCreateExamModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingExam}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white"
+              >
+                {creatingExam ? 'Creating...' : '+ Create Exam'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Question Set Create/Edit Modal */}
       {qsModalOpen && (
