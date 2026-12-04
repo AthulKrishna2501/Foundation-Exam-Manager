@@ -2,6 +2,8 @@ package controllers
 
 import (
 	"errors"
+	"math"
+	"strconv"
 
 	"coordinator-platform/internal/models"
 	"coordinator-platform/internal/validation"
@@ -27,11 +29,34 @@ func sanitizeQuestions(raw []string) []string {
 }
 
 func (c *AdminController) ListQuestionSets(ctx *fiber.Ctx) error {
-	sets, err := c.QuestionSets.ListAll(ctx.UserContext())
+	page, _ := strconv.Atoi(ctx.Query("page", "1"))
+	limit, _ := strconv.Atoi(ctx.Query("limit", "6"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 6
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	sets, total, err := c.QuestionSets.ListPaginated(ctx.UserContext(), page, limit)
 	if err != nil {
 		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load question sets.")
 	}
-	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"question_sets": sets})
+	totalPages := int(math.Ceil(float64(total) / float64(limit)))
+	if totalPages < 1 {
+		totalPages = 1
+	}
+
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
+		"question_sets": sets,
+		"total":         total,
+		"page":          page,
+		"limit":         limit,
+		"total_pages":   totalPages,
+	})
 }
 
 func (c *AdminController) CreateQuestionSet(ctx *fiber.Ctx) error {

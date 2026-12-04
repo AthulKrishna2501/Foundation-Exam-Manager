@@ -63,7 +63,11 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [reviewDetailTarget, setReviewDetailTarget] = useState<StudentReview | null>(null);
 
   // Question Sets state
+  const QS_PAGE_SIZE = 6;
   const [questionSets, setQuestionSets] = useState<QuestionSet[]>([]);
+  const [qsPage, setQsPage] = useState(1);
+  const [qsTotal, setQsTotal] = useState(0);
+  const [qsTotalPages, setQsTotalPages] = useState(1);
   const [qsModalOpen, setQsModalOpen] = useState(false);
   const [qsEditingId, setQsEditingId] = useState<string | null>(null);
   const [qsNameInput, setQsNameInput] = useState('');
@@ -140,10 +144,18 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
     }
   }
 
-  async function loadQuestionSets() {
+  async function loadQuestionSets(page = qsPage) {
     try {
-      const res = await apiRequest<{ question_sets: QuestionSet[] }>('/admin/question-sets');
+      const res = await apiRequest<{
+        question_sets: QuestionSet[];
+        total: number;
+        page: number;
+        total_pages: number;
+      }>(`/admin/question-sets?page=${page}&limit=${QS_PAGE_SIZE}`);
       setQuestionSets(res.question_sets || []);
+      setQsTotal(res.total || 0);
+      setQsPage(res.page || page);
+      setQsTotalPages(res.total_pages || 1);
     } catch (err: any) {
       onToast(err.message || 'Failed to load question sets.', 'error');
     }
@@ -151,7 +163,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
 
   function openCreateQuestionSet() {
     setQsEditingId(null);
-    setQsNameInput(`Set ${questionSets.length + 1}`);
+    setQsNameInput(`Set ${(qsTotal || questionSets.length) + 1}`);
     setQsQuestionsInput(['']);
     setQsModalOpen(true);
   }
@@ -190,7 +202,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
         onToast('Question set created.', 'success');
       }
       setQsModalOpen(false);
-      await loadQuestionSets();
+      await loadQuestionSets(qsPage);
     } catch (err: any) {
       onToast(err.message || 'Failed to save question set.', 'error');
     } finally {
@@ -202,7 +214,8 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
     try {
       await apiRequest(`/admin/question-sets/${id}`, { method: 'DELETE' });
       onToast(`Deleted ${name}.`, 'success');
-      setQuestionSets((prev) => prev.filter((q) => q.id !== id));
+      const nextPage = questionSets.length === 1 && qsPage > 1 ? qsPage - 1 : qsPage;
+      await loadQuestionSets(nextPage);
     } catch (err: any) {
       onToast(err.message || 'Failed to delete question set.', 'error');
     }
@@ -689,7 +702,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
             {navBtn('coordinators', 'group', 'Coordinators', overview.pending)}
             {navBtn('exams', 'assignment', 'Exam Management', overview.active_exams)}
             {navBtn('all_exams', 'fact_check', 'All Exams', overview.total_exams)}
-            {navBtn('question_sets', 'quiz', 'Question Sets', questionSets.length || undefined)}
+            {navBtn('question_sets', 'quiz', 'Question Sets', qsTotal || undefined)}
           </nav>
         </div>
 
@@ -1672,6 +1685,49 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {qsTotalPages > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/80">
+                <div className="text-xs text-slate-400">
+                  Showing{' '}
+                  <strong className="text-white">{(qsPage - 1) * QS_PAGE_SIZE + 1}</strong>–
+                  <strong className="text-white">{Math.min(qsPage * QS_PAGE_SIZE, qsTotal)}</strong> of{' '}
+                  <strong className="text-white">{qsTotal}</strong> sets
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={qsPage <= 1}
+                    onClick={() => loadQuestionSets(qsPage - 1)}
+                    className="px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 hover:border-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200"
+                  >
+                    Previous
+                  </button>
+                  {Array.from({ length: qsTotalPages }, (_, i) => i + 1).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => loadQuestionSets(p)}
+                      className={`w-8 h-8 rounded-lg text-xs font-semibold border transition-colors ${
+                        p === qsPage
+                          ? 'bg-indigo-600 border-indigo-500 text-white'
+                          : 'bg-[#121622] border-slate-800 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={qsPage >= qsTotalPages}
+                    onClick={() => loadQuestionSets(qsPage + 1)}
+                    className="px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 hover:border-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200"
+                  >
+                    Next
+                  </button>
+                </div>
               </div>
             )}
           </div>

@@ -12,6 +12,52 @@ type QuestionSetModel struct {
 	Pool *pgxpool.Pool
 }
 
+func (m *QuestionSetModel) ListPaginated(ctx context.Context, page, limit int) ([]QuestionSet, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 6
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	offset := (page - 1) * limit
+
+	var total int
+	if err := m.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM question_sets`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := m.Pool.Query(ctx, `
+		SELECT id, name, questions, created_at, updated_at
+		FROM question_sets
+		ORDER BY
+			COALESCE(NULLIF(regexp_replace(name, '[^0-9]', '', 'g'), ''), '999999')::int ASC,
+			name ASC
+		LIMIT $1 OFFSET $2
+	`, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	sets := make([]QuestionSet, 0)
+	for rows.Next() {
+		var qs QuestionSet
+		var rawJSON []byte
+		if err := rows.Scan(&qs.ID, &qs.Name, &rawJSON, &qs.CreatedAt, &qs.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		_ = json.Unmarshal(rawJSON, &qs.Questions)
+		if qs.Questions == nil {
+			qs.Questions = []string{}
+		}
+		sets = append(sets, qs)
+	}
+	return sets, total, nil
+}
+
 func (m *QuestionSetModel) ListAll(ctx context.Context) ([]QuestionSet, error) {
 	rows, err := m.Pool.Query(ctx, `
 		SELECT id, name, questions, created_at, updated_at
