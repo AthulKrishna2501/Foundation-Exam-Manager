@@ -597,6 +597,7 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                     onChange={setDateFilter}
                     placeholder="Filter by date"
                     clearable
+                    align="right"
                     className="w-44"
                   />
                   {(search || statusFilter !== 'ALL' || dateFilter) && (

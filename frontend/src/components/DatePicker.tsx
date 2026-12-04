@@ -5,6 +5,7 @@ interface DatePickerProps {
   onChange: (next: string) => void;
   placeholder?: string;
   clearable?: boolean;
+  align?: 'left' | 'right' | 'auto';
   className?: string;
 }
 
@@ -47,9 +48,11 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   onChange,
   placeholder = 'Select date',
   clearable = false,
+  align = 'auto',
   className = '',
 }) => {
   const [open, setOpen] = useState(false);
+  const [autoAlignRight, setAutoAlignRight] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const today = new Date();
@@ -80,6 +83,11 @@ export const DatePicker: React.FC<DatePickerProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    if (align === 'auto' && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      // 288px (w-72) + 16px margin
+      setAutoAlignRight(rect.left + 304 > window.innerWidth);
+    }
     function handleOutside(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -87,7 +95,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
     }
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [open]);
+  }, [open, align]);
 
   function prevMonth() {
     if (viewMonth === 0) {
@@ -109,6 +117,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
 
   const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const alignRight = align === 'right' || (align === 'auto' && autoAlignRight);
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
@@ -147,7 +156,11 @@ export const DatePicker: React.FC<DatePickerProps> = ({
       </button>
 
       {open && (
-        <div className="absolute z-50 mt-1.5 w-72 right-0 sm:left-0 rounded-2xl bg-[#0d1017] border border-slate-700/90 shadow-2xl p-3.5 space-y-3">
+        <div
+          className={`absolute z-50 mt-1.5 w-72 ${
+            alignRight ? 'right-0' : 'left-0'
+          } rounded-2xl bg-[#0d1017] border border-slate-700/90 shadow-2xl p-3.5 space-y-3`}
+        >
           <div className="flex items-center justify-between">
             <button
               type="button"
