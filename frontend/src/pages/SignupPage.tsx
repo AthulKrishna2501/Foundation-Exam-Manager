@@ -44,6 +44,15 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
   const hasNoSpaces = !/\s/.test(password);
   const passwordsMatch = password.length > 0 && password === confirmPassword;
   const passwordValid = hasMinLen && hasLetter && hasNumber && hasSpecial && hasNoSpaces;
+  const strengthScore = [hasMinLen, hasLetter, hasNumber, hasSpecial].filter(Boolean).length;
+  const strengthBarColor =
+    strengthScore <= 1
+      ? 'bg-rose-500'
+      : strengthScore === 2
+      ? 'bg-amber-500'
+      : strengthScore === 3
+      ? 'bg-sky-500'
+      : 'bg-emerald-500';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -350,7 +359,18 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center gap-1.5" aria-label="Password strength">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className={`h-1.5 flex-1 rounded-full transition-colors duration-200 ${
+                        idx < strengthScore ? strengthBarColor : 'bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
                   { ok: hasMinLen, label: '8+ characters' },
                   { ok: hasLetter, label: 'Letters (A–Z)' },
@@ -369,6 +389,7 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                     <span>{rule.label}</span>
                   </div>
                 ))}
+                </div>
               </div>
               {confirmPassword.length > 0 && (
                 <div
