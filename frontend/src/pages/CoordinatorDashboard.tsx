@@ -15,6 +15,8 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PENDING'>('ALL');
   const [dateFilter, setDateFilter] = useState('');
+  const REVIEWS_PAGE_SIZE = 10;
+  const [reviewsPage, setReviewsPage] = useState(1);
 
   // Live API State
   const [examRequests, setExamRequests] = useState<CoordinatorExamRequest[]>([]);
@@ -76,6 +78,10 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
     }
     loadCoordinatorData();
   }, [tab]);
+
+  useEffect(() => {
+    setReviewsPage(1);
+  }, [search, statusFilter, dateFilter]);
 
   async function handleClaimSlot(examId: string) {
     setClaimingId(examId);
@@ -585,7 +591,9 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                         </td>
                       </tr>
                     ) : (
-                      filteredReviews.map((rev) => (
+                      filteredReviews
+                        .slice((reviewsPage - 1) * REVIEWS_PAGE_SIZE, reviewsPage * REVIEWS_PAGE_SIZE)
+                        .map((rev) => (
                         <tr
                           key={rev.id}
                           className="border-b border-slate-800/60 last:border-0 hover:bg-[#121622] text-sm transition-colors"
@@ -645,6 +653,55 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                   </tbody>
                 </table>
               </div>
+              {(() => {
+                const totalPages = Math.max(1, Math.ceil(filteredReviews.length / REVIEWS_PAGE_SIZE));
+                const safePage = Math.min(reviewsPage, totalPages);
+                if (totalPages <= 1) return null;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-4 border-t border-slate-800/80">
+                    <div className="text-xs text-slate-400">
+                      Showing{' '}
+                      <strong className="text-white">{(safePage - 1) * REVIEWS_PAGE_SIZE + 1}</strong>–
+                      <strong className="text-white">
+                        {Math.min(safePage * REVIEWS_PAGE_SIZE, filteredReviews.length)}
+                      </strong>{' '}
+                      of <strong className="text-white">{filteredReviews.length}</strong> reviews
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setReviewsPage(safePage - 1)}
+                        className="px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 hover:border-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200"
+                      >
+                        Previous
+                      </button>
+                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setReviewsPage(p)}
+                          className={`w-8 h-8 rounded-lg text-xs font-semibold border transition-colors ${
+                            p === safePage
+                              ? 'bg-indigo-600 border-indigo-500 text-white'
+                              : 'bg-[#121622] border-slate-800 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setReviewsPage(safePage + 1)}
+                        className="px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 hover:border-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
