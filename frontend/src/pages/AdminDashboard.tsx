@@ -59,6 +59,10 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [deletingExam, setDeletingExam] = useState(false);
 
   // Student review assignment state
+  const EXAM_COORDS_PAGE_SIZE = 8;
+  const EXAM_REVIEWS_PAGE_SIZE = 10;
+  const [examCoordsPage, setExamCoordsPage] = useState(1);
+  const [examReviewsPage, setExamReviewsPage] = useState(1);
   const [examReviews, setExamReviews] = useState<StudentReview[]>([]);
   const [studentNamesInput, setStudentNamesInput] = useState('');
   const [assigningStudents, setAssigningStudents] = useState(false);
@@ -296,6 +300,12 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   }, [filter, debouncedSearch]);
 
   useEffect(() => {
+    setExamCoordsPage(1);
+  }, [coordSearch]);
+
+  useEffect(() => {
+    setExamCoordsPage(1);
+    setExamReviewsPage(1);
     if (activeExamId) {
       loadExamCoords(activeExamId);
       loadExamReviews(activeExamId);
@@ -649,6 +659,59 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${styles[status] || ''}`}>
         {status.replace(/_/g, ' ')}
       </span>
+    );
+  };
+
+  const renderPaginationBar = (
+    page: number,
+    totalItems: number,
+    pageSize: number,
+    onPageChange: (p: number) => void,
+    unit: string
+  ) => {
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    if (totalPages <= 1) return null;
+    const safePage = Math.min(page, totalPages);
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+        <div className="text-xs text-slate-400">
+          Showing <strong className="text-white">{(safePage - 1) * pageSize + 1}</strong>–
+          <strong className="text-white">{Math.min(safePage * pageSize, totalItems)}</strong> of{' '}
+          <strong className="text-white">{totalItems}</strong> {unit}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(safePage - 1)}
+            className="px-3 py-1 rounded-lg bg-[#121622] border border-slate-800 hover:border-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200"
+          >
+            Previous
+          </button>
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onPageChange(p)}
+              className={`w-7 h-7 rounded-lg text-xs font-semibold border transition-colors ${
+                p === safePage
+                  ? 'bg-indigo-600 border-indigo-500 text-white'
+                  : 'bg-[#121622] border-slate-800 text-slate-300 hover:border-slate-700'
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => onPageChange(safePage + 1)}
+            className="px-3 py-1 rounded-lg bg-[#121622] border border-slate-800 hover:border-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200"
+          >
+            Next
+          </button>
+        </div>
+      </div>
     );
   };
 
@@ -1276,15 +1339,21 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                               </td>
                             </tr>
                           ) : (
-                            interestedExamCoords.map((ec, idx) => {
+                            interestedExamCoords
+                              .slice(
+                                (examCoordsPage - 1) * EXAM_COORDS_PAGE_SIZE,
+                                examCoordsPage * EXAM_COORDS_PAGE_SIZE
+                              )
+                              .map((ec, idx) => {
                               const isGranted = Boolean(ec.access_granted);
+                              const rowOffset = (examCoordsPage - 1) * EXAM_COORDS_PAGE_SIZE;
                               return (
                                 <tr
                                   key={ec.id}
                                   className="border-b border-slate-800/60 last:border-0 hover:bg-[#121622] text-sm"
                                 >
                                   <td className="py-2.5 px-4 text-xs font-semibold text-slate-400">
-                                    #{ec.slot_order > 0 ? ec.slot_order : idx + 1}
+                                    #{ec.slot_order > 0 ? ec.slot_order : rowOffset + idx + 1}
                                   </td>
                                   <td className="py-2.5 px-4">
                                     <div className="font-medium text-white">{ec.name}</div>
@@ -1329,6 +1398,13 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                         </tbody>
                       </table>
                     </div>
+                    {renderPaginationBar(
+                      examCoordsPage,
+                      interestedExamCoords.length,
+                      EXAM_COORDS_PAGE_SIZE,
+                      setExamCoordsPage,
+                      'coordinators'
+                    )}
 
                     {/* Share Bar */}
                     <div className="pt-4 border-t border-slate-800 space-y-3">
@@ -1427,7 +1503,12 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-800/80 text-xs">
-                              {examReviews.map((rev) => (
+                              {examReviews
+                                .slice(
+                                  (examReviewsPage - 1) * EXAM_REVIEWS_PAGE_SIZE,
+                                  examReviewsPage * EXAM_REVIEWS_PAGE_SIZE
+                                )
+                                .map((rev) => (
                                 <tr key={rev.id} className="hover:bg-white/[0.02]">
                                   <td className="py-2.5 px-3 font-medium text-white">{rev.student_name}</td>
                                   <td className="py-2.5 px-3 text-slate-300">{rev.coordinator_name || '—'}</td>
@@ -1509,6 +1590,13 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                             </tbody>
                           </table>
                         </div>
+                      )}
+                      {renderPaginationBar(
+                        examReviewsPage,
+                        examReviews.length,
+                        EXAM_REVIEWS_PAGE_SIZE,
+                        setExamReviewsPage,
+                        'students'
                       )}
                     </div>
                   </div>
