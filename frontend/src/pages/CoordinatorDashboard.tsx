@@ -10,8 +10,13 @@ interface Props {
 
 type Tab = 'dashboard' | 'exams' | 'question_sets';
 
+const COORD_TABS: Tab[] = ['dashboard', 'exams', 'question_sets'];
+
 export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => {
-  const [tab, setTab] = useState<Tab>('dashboard');
+  const [tab, setTab] = useState<Tab>(() => {
+    const saved = localStorage.getItem('scmp_coord_tab') as Tab | null;
+    return saved && COORD_TABS.includes(saved) ? saved : 'dashboard';
+  });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PENDING'>('ALL');
   const [dateFilter, setDateFilter] = useState('');
@@ -74,6 +79,7 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
   }, []);
 
   useEffect(() => {
+    localStorage.setItem('scmp_coord_tab', tab);
     if (!hasMountedTab.current) {
       hasMountedTab.current = true;
       return;

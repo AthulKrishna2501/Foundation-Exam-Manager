@@ -81,6 +81,8 @@ export function App() {
       // Ignore logout network error
     }
     localStorage.removeItem('scmp_token');
+    localStorage.removeItem('scmp_admin_tab');
+    localStorage.removeItem('scmp_coord_tab');
     setUser(null);
     setView('login');
     showToast('Logged out.', 'info');

@@ -13,8 +13,13 @@ type AdminTab = 'overview' | 'coordinators' | 'exams' | 'all_exams' | 'question_
 type FilterStatus = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
 type ExamFilterStatus = 'ALL' | 'UPCOMING' | 'PENDING' | 'COMPLETED';
 
+const ADMIN_TABS: AdminTab[] = ['overview', 'coordinators', 'exams', 'all_exams', 'question_sets'];
+
 export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => {
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTab] = useState<AdminTab>(() => {
+    const saved = localStorage.getItem('scmp_admin_tab') as AdminTab | null;
+    return saved && ADMIN_TABS.includes(saved) ? saved : 'overview';
+  });
 
   // Coordinator management state
   const [overview, setOverview] = useState<AdminOverview>({
@@ -365,8 +370,12 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   }
 
   useEffect(() => {
+    localStorage.setItem('scmp_admin_tab', tab);
     if (!hasMountedAdminTab.current) {
       hasMountedAdminTab.current = true;
+      if (tab === 'question_sets') {
+        loadQuestionSets(1);
+      }
       return;
     }
     refreshCurrentTab();
