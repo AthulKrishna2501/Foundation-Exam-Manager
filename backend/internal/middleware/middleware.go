@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"strings"
-	"sync"
 	"time"
 
 	"coordinator-platform/internal/auth"
@@ -11,10 +10,11 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
+	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CORS returns a Fiber CORS middleware configured for the allowed origin.
+// CORS adds Cross-Origin Resource Sharing headers.
 func CORS(allowedOrigin string) fiber.Handler {
 	return cors.New(cors.Config{
 		AllowOrigins:     allowedOrigin,
@@ -24,48 +24,19 @@ func CORS(allowedOrigin string) fiber.Handler {
 	})
 }
 
-// RateLimiter provides a simple per-IP sliding-window rate limiter for auth endpoints.
-type RateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string][]time.Time
-	limit   int
-	window  time.Duration
-}
-
-// NewRateLimiter creates a per-IP rate limiter allowing `limit` requests per `window`.
-func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
-	return &RateLimiter{
-		buckets: make(map[string][]time.Time),
-		limit:   limit,
-		window:  window,
-	}
-}
-
-// Middleware rejects requests exceeding the per-IP rate limit with 429 Too Many Requests.
-func (rl *RateLimiter) Middleware() fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		ip := c.IP()
-		now := time.Now()
-		cutoff := now.Add(-rl.window)
-
-		rl.mu.Lock()
-		times := rl.buckets[ip]
-		kept := times[:0]
-		for _, t := range times {
-			if t.After(cutoff) {
-				kept = append(kept, t)
-			}
-		}
-		if len(kept) >= rl.limit {
-			rl.buckets[ip] = kept
-			rl.mu.Unlock()
+// NewRateLimiter creates a per-IP Fiber rate limiter with automatic expiration cleanup
+// and a structured JSON 429 response.
+func NewRateLimiter(max int, window time.Duration) fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        max,
+		Expiration: window,
+		KeyGenerator: func(c *fiber.Ctx) string {
+			return c.IP()
+		},
+		LimitReached: func(c *fiber.Ctx) error {
 			return views.Error(c, fiber.StatusTooManyRequests, "Too many requests. Please try again shortly.")
-		}
-		rl.buckets[ip] = append(kept, now)
-		rl.mu.Unlock()
-
-		return c.Next()
-	}
+		},
+	})
 }
 
 // Authenticate validates the Bearer JWT and fetches the user's live role/status from PostgreSQL.

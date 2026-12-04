@@ -46,8 +46,12 @@ func Register(app *fiber.App, pool *pgxpool.Pool, cfg config.Config) {
 		QuestionSets: qsM,
 	}
 
+	globalLimiter := middleware.NewRateLimiter(120, time.Minute)
 	authLimiter := middleware.NewRateLimiter(20, time.Minute)
 	authenticate := middleware.Authenticate(pool, cfg.JWTSecret)
+
+	// Apply global rate limiting across the entire application & all APIs
+	app.Use(globalLimiter)
 
 	api := app.Group("/api")
 
@@ -55,10 +59,10 @@ func Register(app *fiber.App, pool *pgxpool.Pool, cfg config.Config) {
 	api.Get("/health", pubC.Health)
 	api.Get("/batches", pubC.ListActiveBatches)
 
-	// Authentication routes (rate-limited)
+	// Authentication routes (stricter rate-limit on signup/login)
 	authGroup := api.Group("/auth")
-	authGroup.Post("/signup", authLimiter.Middleware(), authC.Signup)
-	authGroup.Post("/login", authLimiter.Middleware(), authC.Login)
+	authGroup.Post("/signup", authLimiter, authC.Signup)
+	authGroup.Post("/login", authLimiter, authC.Login)
 	authGroup.Post("/logout", authenticate, authC.Logout)
 	authGroup.Get("/me", authenticate, authC.Me)
 
