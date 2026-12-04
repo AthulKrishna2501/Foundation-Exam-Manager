@@ -40,7 +40,6 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
   const [practicalStartTime, setPracticalStartTime] = useState('');
   const [practicalEndTime, setPracticalEndTime] = useState('');
   const [recordingLink, setRecordingLink] = useState('');
-  const [evalResult, setEvalResult] = useState<'PASS' | 'FAIL'>('PASS');
   const [questionsAsked, setQuestionsAsked] = useState('');
   const [feedback, setFeedback] = useState('');
   const [savingEval, setSavingEval] = useState(false);
@@ -136,6 +135,16 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
     }
   }
 
+  const parsedTheory = parseInt(theoryScore, 10);
+  const parsedPractical = parseInt(practicalScore, 10);
+  const autoEvalResult: 'PASS' | 'FAIL' =
+    !Number.isNaN(parsedTheory) &&
+    !Number.isNaN(parsedPractical) &&
+    parsedTheory >= 3 &&
+    parsedPractical >= 3
+      ? 'PASS'
+      : 'FAIL';
+
   function openEvalModal(rev: StudentReview) {
     setEvalTarget(rev);
     setTheoryScore(rev.theory_score !== null ? String(rev.theory_score) : '0');
@@ -143,7 +152,6 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
     setPracticalStartTime(rev.practical_start_time || '');
     setPracticalEndTime(rev.practical_end_time || '');
     setRecordingLink(rev.recording_link || '');
-    setEvalResult(rev.result === 'FAIL' ? 'FAIL' : 'PASS');
     setQuestionsAsked(rev.questions_asked || '');
     setFeedback(rev.feedback || '');
   }
@@ -161,7 +169,7 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
           practical_start_time: practicalStartTime.trim(),
           practical_end_time: practicalEndTime.trim(),
           recording_link: recordingLink.trim(),
-          result: evalResult,
+          result: autoEvalResult,
           questions_asked: questionsAsked,
           feedback,
         }),
@@ -931,15 +939,16 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-300 mb-1">Result</label>
-                <select
-                  value={evalResult}
-                  onChange={(e) => setEvalResult(e.target.value as 'PASS' | 'FAIL')}
-                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+                <label className="block text-xs text-slate-300 mb-1">Result (Auto)</label>
+                <div
+                  className={`w-full px-3 py-2 rounded-lg border text-sm font-semibold text-center ${
+                    autoEvalResult === 'PASS'
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                      : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                  }`}
                 >
-                  <option value="PASS">Pass</option>
-                  <option value="FAIL">Fail</option>
-                </select>
+                  {autoEvalResult === 'PASS' ? 'Pass' : 'Fail'}
+                </div>
               </div>
             </div>
 

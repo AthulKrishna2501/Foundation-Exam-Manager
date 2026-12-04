@@ -2,7 +2,6 @@ package controllers
 
 import (
 	"errors"
-	"strings"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
@@ -84,12 +83,13 @@ func (c *CoordinatorController) EvaluateReview(ctx *fiber.Ctx) error {
 		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
-	result := strings.ToUpper(validation.SanitizeText(req.Result))
-	if result != "PASS" && result != "FAIL" {
-		return views.Error(ctx, fiber.StatusBadRequest, "Result must be PASS or FAIL.")
-	}
 	if req.TheoryScore < 0 || req.PracticalScore < 0 {
 		return views.Error(ctx, fiber.StatusBadRequest, "Scores cannot be negative.")
+	}
+
+	result := "FAIL"
+	if req.TheoryScore >= 3 && req.PracticalScore >= 3 {
+		result = "PASS"
 	}
 
 	practicalStartTime := validation.SanitizeText(req.PracticalStartTime)
