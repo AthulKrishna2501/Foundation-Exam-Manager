@@ -32,6 +32,8 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const hasMountedCoordFilter = useRef(false);
+  const hasMountedAdminTab = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [detailTarget, setDetailTarget] = useState<CoordinatorSummary | null>(null);
   const [rejectTarget, setRejectTarget] = useState<CoordinatorSummary | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -305,28 +307,35 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
     }
   }, [activeExamId]);
 
-  useEffect(() => {
-    if (tab === 'question_sets' && questionSets.length === 0) {
-      loadQuestionSets();
-    }
-  }, [tab]);
-
-  // Real-time polling (every 5s) so Admin sees live coordinator slot allocations
-  useEffect(() => {
-    if (tab !== 'exams' && tab !== 'overview') return;
-    const timer = setInterval(() => {
+  async function refreshCurrentTab() {
+    setRefreshing(true);
+    try {
       if (tab === 'overview') {
-        loadAll(filter, debouncedSearch);
+        await loadAll(filter, debouncedSearch);
+      } else if (tab === 'coordinators') {
+        await loadCoordinators(filter, debouncedSearch);
       } else if (tab === 'exams') {
-        loadExams();
+        await loadExams();
+        if (activeExamId) {
+          await Promise.all([loadExamCoords(activeExamId), loadExamReviews(activeExamId)]);
+        }
+      } else if (tab === 'all_exams') {
+        await loadExams();
+      } else if (tab === 'question_sets') {
+        await loadQuestionSets(qsPage);
       }
-      if (activeExamId && tab === 'exams') {
-        loadExamCoords(activeExamId);
-        loadExamReviews(activeExamId);
-      }
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [tab, activeExamId, filter, debouncedSearch]);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!hasMountedAdminTab.current) {
+      hasMountedAdminTab.current = true;
+      return;
+    }
+    refreshCurrentTab();
+  }, [tab]);
 
   const activeExams = useMemo(() => exams.filter((e) => e.status !== 'COMPLETED'), [exams]);
   const activeExam = useMemo(
@@ -706,7 +715,18 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
           </nav>
         </div>
 
-        <div className="mt-6 pt-4 border-t border-slate-800/70">
+        <div className="mt-6 pt-4 border-t border-slate-800/70 space-y-2">
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={refreshCurrentTab}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-[#121622] border border-slate-800/80 disabled:opacity-50 transition-all"
+          >
+            <span className={`material-symbols-outlined text-lg text-indigo-400 ${refreshing ? 'animate-spin' : ''}`}>
+              refresh
+            </span>
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
           <button
             onClick={onLogout}
             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium text-rose-400 hover:bg-rose-950/30 border border-transparent hover:border-rose-500/20 transition-all"
