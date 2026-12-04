@@ -1489,6 +1489,38 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                         </div>
                       </form>
 
+                      {examReviews.length > 0 && (() => {
+                        const readyReviews = examReviews.filter((r) => Boolean(r.meet_link));
+                        const whatsappList = readyReviews
+                          .map((r) => `${r.meet_link}\t${r.student_name}`)
+                          .join('\n\n');
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121622] border border-slate-800 px-3.5 py-2.5">
+                            <div className="text-xs text-slate-300">
+                              Meet Links Ready:{' '}
+                              <strong className="text-white">
+                                {readyReviews.length} / {examReviews.length}
+                              </strong>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={readyReviews.length === 0}
+                              onClick={() => {
+                                navigator.clipboard.writeText(whatsappList);
+                                onToast(
+                                  `Copied ${readyReviews.length} Meet link(s) in WhatsApp format!`,
+                                  'success'
+                                );
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-semibold text-white transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">content_copy</span>
+                              Copy Meet Links for WhatsApp ({readyReviews.length})
+                            </button>
+                          </div>
+                        );
+                      })()}
+
                       {examReviews.length > 0 && (
                         <div className="overflow-x-auto border border-slate-800 rounded-xl">
                           <table className="w-full text-left border-collapse">
