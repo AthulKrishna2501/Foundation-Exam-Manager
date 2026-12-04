@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"errors"
+	"time"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
@@ -94,6 +95,19 @@ func (c *CoordinatorController) EvaluateReview(ctx *fiber.Ctx) error {
 
 	practicalStartTime := validation.SanitizeText(req.PracticalStartTime)
 	practicalEndTime := validation.SanitizeText(req.PracticalEndTime)
+	if (practicalStartTime != "" && practicalEndTime == "") || (practicalStartTime == "" && practicalEndTime != "") {
+		return views.Error(ctx, fiber.StatusBadRequest, "Please provide both practical start time and end time.")
+	}
+	if practicalStartTime != "" && practicalEndTime != "" {
+		startT, err1 := time.Parse("15:04", practicalStartTime)
+		endT, err2 := time.Parse("15:04", practicalEndTime)
+		if err1 != nil || err2 != nil {
+			return views.Error(ctx, fiber.StatusBadRequest, "Practical start and end times must be valid HH:MM times.")
+		}
+		if !endT.After(startT) {
+			return views.Error(ctx, fiber.StatusBadRequest, "Practical question end time must be greater than start time.")
+		}
+	}
 	recordingLink := validation.SanitizeText(req.RecordingLink)
 	if recordingLink != "" && !validation.IsValidURL(recordingLink) {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid meeting recording URL (https://...).")

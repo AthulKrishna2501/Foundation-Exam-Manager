@@ -159,6 +159,14 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
   async function handleSaveEvaluation(e: React.FormEvent) {
     e.preventDefault();
     if (!evalTarget) return;
+    if ((practicalStartTime && !practicalEndTime) || (!practicalStartTime && practicalEndTime)) {
+      onToast?.('Please enter both practical start time and end time.', 'error');
+      return;
+    }
+    if (practicalStartTime && practicalEndTime && practicalEndTime <= practicalStartTime) {
+      onToast?.('Practical question end time must be greater than start time.', 'error');
+      return;
+    }
     setSavingEval(true);
     try {
       await apiRequest(`/coordinator/reviews/${evalTarget.id}/evaluate`, {
@@ -969,10 +977,14 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                 <label className="block text-xs text-slate-300 mb-1">Practical Question End Time</label>
                 <input
                   type="time"
+                  min={practicalStartTime || undefined}
                   value={practicalEndTime}
                   onChange={(e) => setPracticalEndTime(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
                 />
+                {practicalStartTime && practicalEndTime && practicalEndTime <= practicalStartTime && (
+                  <p className="text-[11px] text-rose-400 mt-1">End time must be after start time.</p>
+                )}
               </div>
             </div>
 
