@@ -111,6 +111,9 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [examDetailTarget, setExamDetailTarget] = useState<Exam | null>(null);
   const [examDetailCoords, setExamDetailCoords] = useState<ExamCoordinator[]>([]);
   const [loadingExamDetail, setLoadingExamDetail] = useState(false);
+  const [examDetailSearch, setExamDetailSearch] = useState('');
+  const [examDetailStatus, setExamDetailStatus] = useState<'ALL' | 'SHARED' | 'INTERESTED' | 'SELECTED'>('ALL');
+  const [examDetailSort, setExamDetailSort] = useState<'SLOT' | 'MOST_EXAMS' | 'LEAST_EXAMS'>('SLOT');
 
   async function loadAll(nextFilter = filter, nextSearch = debouncedSearch) {
     try {
@@ -1568,6 +1571,9 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                                     <div className="font-medium text-white">{ec.name}</div>
                                     <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
                                       <span>{ec.email}</span>
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-semibold">
+                                        {ec.exams_taken ?? 0} exam(s) taken
+                                      </span>
                                       {allQuestionSets.length > 0 && (
                                         <select
                                           aria-label={`Question set for ${ec.name}`}
@@ -2623,43 +2629,121 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
               </div>
             </div>
 
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-              List of Coordinators ({examDetailCoords.length})
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                List of Coordinators ({examDetailCoords.length})
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Search coordinator, batch, set..."
+                  value={examDetailSearch}
+                  onChange={(e) => setExamDetailSearch(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white w-48"
+                />
+                <select
+                  value={examDetailStatus}
+                  onChange={(e) => setExamDetailStatus(e.target.value as any)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-slate-200"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="SHARED">Shared</option>
+                  <option value="INTERESTED">Interested</option>
+                  <option value="SELECTED">Selected</option>
+                </select>
+                <select
+                  value={examDetailSort}
+                  onChange={(e) => setExamDetailSort(e.target.value as any)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-slate-200"
+                >
+                  <option value="SLOT">Sort: Slot Order</option>
+                  <option value="MOST_EXAMS">Sort: Most Exams Taken</option>
+                  <option value="LEAST_EXAMS">Sort: Least Exams Taken</option>
+                </select>
+              </div>
             </div>
 
             {loadingExamDetail ? (
               <div className="py-10 text-center text-slate-400 text-sm">Loading coordinators...</div>
-            ) : examDetailCoords.length === 0 ? (
-              <div className="py-10 text-center text-slate-500 text-sm rounded-xl border border-slate-800 bg-[#121622]/40">
-                No coordinators assigned to this exam yet.
-              </div>
-            ) : (
+            ) : (() => {
+              const q = examDetailSearch.trim().toLowerCase();
+              const filtered = examDetailCoords
+                .filter((ec) => {
+                  if (examDetailStatus === 'SHARED' && !ec.access_granted) return false;
+                  if (examDetailStatus === 'INTERESTED' && (ec.access_granted || ec.rsvp_status !== 'INTERESTED')) return false;
+                  if (examDetailStatus === 'SELECTED' && (ec.access_granted || ec.rsvp_status !== 'SELECTED')) return false;
+                  if (!q) return true;
+                  return (
+                    ec.name.toLowerCase().includes(q) ||
+                    ec.email.toLowerCase().includes(q) ||
+                    (ec.batch_name || '').toLowerCase().includes(q) ||
+                    (ec.question_set_name || '').toLowerCase().includes(q)
+                  );
+                })
+                .sort((a, b) => {
+                  if (examDetailSort === 'MOST_EXAMS') return (b.exams_taken ?? 0) - (a.exams_taken ?? 0);
+                  if (examDetailSort === 'LEAST_EXAMS') return (a.exams_taken ?? 0) - (b.exams_taken ?? 0);
+                  return 0;
+                });
+
+              if (filtered.length === 0) {
+                return (
+                  <div className="py-10 text-center text-slate-500 text-sm rounded-xl border border-slate-800 bg-[#121622]/40">
+                    {examDetailCoords.length === 0
+                      ? 'No coordinators assigned to this exam yet.'
+                      : 'No coordinators match the current filters.'}
+                  </div>
+                );
+              }
+
+              return (
               <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-800">
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-[#121622] text-[11px] uppercase tracking-wider text-slate-400 sticky top-0">
                     <tr>
-                      <th className="py-2.5 px-4">Slot</th>
-                      <th className="py-2.5 px-4">Coordinator</th>
-                      <th className="py-2.5 px-4">Batch</th>
-                      <th className="py-2.5 px-4 text-right">Sheet Access</th>
+                      <th className="py-2.5 px-3">Slot</th>
+                      <th className="py-2.5 px-3">Coordinator</th>
+                      <th className="py-2.5 px-3">Batch</th>
+                      <th className="py-2.5 px-3">Question Set</th>
+                      <th className="py-2.5 px-3 text-right">Students</th>
+                      <th className="py-2.5 px-3 text-right">Exams Taken</th>
+                      <th className="py-2.5 px-3 text-right">Sheet Access</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {examDetailCoords.map((ec, idx) => (
+                    {filtered.map((ec, idx) => (
                       <tr key={ec.id} className="border-b border-slate-800/60 last:border-0 text-sm">
-                        <td className="py-2.5 px-4 text-xs text-slate-400">
+                        <td className="py-2.5 px-3 text-xs text-slate-400">
                           #{ec.slot_order > 0 ? ec.slot_order : idx + 1}
                         </td>
-                        <td className="py-2.5 px-4">
+                        <td className="py-2.5 px-3">
                           <div className="font-medium text-white">{ec.name}</div>
                           <div className="text-xs text-slate-400">{ec.email}</div>
                         </td>
-                        <td className="py-2.5 px-4">
+                        <td className="py-2.5 px-3">
                           <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">
                             {ec.batch_name || '—'}
                           </span>
                         </td>
-                        <td className="py-2.5 px-4 text-right">
+                        <td className="py-2.5 px-3 text-xs">
+                          {ec.question_set_name ? (
+                            <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-semibold">
+                              {ec.question_set_name}
+                            </span>
+                          ) : (
+                            <span className="text-slate-500">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-xs text-slate-300">
+                          <strong className="text-emerald-400">{ec.students_completed ?? 0}</strong> /{' '}
+                          {ec.students_assigned ?? 0}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 text-xs font-semibold">
+                            {ec.exams_taken ?? 0}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
                           {ec.access_granted ? (
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                               Shared
@@ -2675,7 +2759,8 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                   </tbody>
                 </table>
               </div>
-            )}
+              );
+            })()}
 
             <div className="mt-5 flex justify-end">
               <button

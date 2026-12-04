@@ -256,7 +256,25 @@ func (m *ExamModel) ListCoordinators(ctx context.Context, examID string) ([]Exam
 		SELECT
 			ec.id, ec.exam_id, ec.user_id, u.name, u.email, COALESCE(b.batch_name, ''),
 			ec.rsvp_status, ec.slot_order, ec.access_granted, ec.granted_at,
-			COALESCE(qs.name, '')
+			COALESCE(qs.name, ''),
+			(
+				SELECT COUNT(DISTINCT ec2.exam_id)
+				FROM exam_coordinators ec2
+				JOIN exams e2 ON e2.id = ec2.exam_id
+				WHERE ec2.user_id = ec.user_id
+					AND ec2.rsvp_status IN ('SELECTED', 'INTERESTED')
+					AND e2.deleted_at IS NULL
+			) AS exams_taken,
+			(
+				SELECT COUNT(*)
+				FROM student_reviews sr
+				WHERE sr.exam_id = ec.exam_id AND sr.coordinator_id = ec.user_id
+			) AS students_assigned,
+			(
+				SELECT COUNT(*)
+				FROM student_reviews sr
+				WHERE sr.exam_id = ec.exam_id AND sr.coordinator_id = ec.user_id AND sr.status = 'COMPLETED'
+			) AS students_completed
 		FROM exam_coordinators ec
 		JOIN users u ON u.id = ec.user_id
 		LEFT JOIN batches b ON b.id = u.batch_id
@@ -275,7 +293,7 @@ func (m *ExamModel) ListCoordinators(ctx context.Context, examID string) ([]Exam
 		if err := rows.Scan(
 			&ec.ID, &ec.ExamID, &ec.UserID, &ec.Name, &ec.Email, &ec.BatchName,
 			&ec.RSVPStatus, &ec.SlotOrder, &ec.AccessGranted, &ec.GrantedAt,
-			&ec.QuestionSetName,
+			&ec.QuestionSetName, &ec.ExamsTaken, &ec.StudentsAssigned, &ec.StudentsCompleted,
 		); err != nil {
 			return nil, err
 		}

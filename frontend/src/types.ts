@@ -94,6 +94,9 @@ export interface ExamCoordinator {
   access_granted: boolean;
   granted_at?: string;
   question_set_name?: string;
+  exams_taken?: number;
+  students_assigned?: number;
+  students_completed?: number;
 }
 
 export interface CoordinatorExamRequest {

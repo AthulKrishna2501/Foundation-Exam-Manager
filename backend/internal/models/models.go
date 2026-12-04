@@ -93,17 +93,20 @@ type Exam struct {
 }
 
 type ExamCoordinator struct {
-	ID              string     `json:"id"`
-	ExamID          string     `json:"exam_id"`
-	UserID          string     `json:"user_id"`
-	Name            string     `json:"name"`
-	Email           string     `json:"email"`
-	BatchName       string     `json:"batch_name"`
-	RSVPStatus      string     `json:"rsvp_status"`
-	SlotOrder       int        `json:"slot_order"`
-	AccessGranted   bool       `json:"access_granted"`
-	GrantedAt       *time.Time `json:"granted_at,omitempty"`
-	QuestionSetName string     `json:"question_set_name,omitempty"`
+	ID                string     `json:"id"`
+	ExamID            string     `json:"exam_id"`
+	UserID            string     `json:"user_id"`
+	Name              string     `json:"name"`
+	Email             string     `json:"email"`
+	BatchName         string     `json:"batch_name"`
+	RSVPStatus        string     `json:"rsvp_status"`
+	SlotOrder         int        `json:"slot_order"`
+	AccessGranted     bool       `json:"access_granted"`
+	GrantedAt         *time.Time `json:"granted_at,omitempty"`
+	QuestionSetName   string     `json:"question_set_name,omitempty"`
+	ExamsTaken        int        `json:"exams_taken"`
+	StudentsAssigned  int        `json:"students_assigned"`
+	StudentsCompleted int        `json:"students_completed"`
 }
 
 type CoordinatorExamRequest struct {
