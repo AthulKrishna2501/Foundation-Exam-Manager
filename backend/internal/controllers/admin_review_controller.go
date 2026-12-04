@@ -53,6 +53,10 @@ func (c *AdminController) AutoAssignStudents(ctx *fiber.Ctx) error {
 		}
 	}
 
+	if c.QuestionSets != nil {
+		_ = c.QuestionSets.AssignShuffledToExam(ctx.UserContext(), examID)
+	}
+
 	return views.JSON(ctx, fiber.StatusCreated, fiber.Map{
 		"assigned_count": inserted,
 		"coordinators":   coordCount,

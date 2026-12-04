@@ -21,6 +21,7 @@ func Register(app *fiber.App, pool *pgxpool.Pool, cfg config.Config) {
 	userM := &models.UserModel{Pool: pool}
 	coordM := &models.CoordinatorModel{Pool: pool}
 	reviewM := &models.ReviewModel{Pool: pool}
+	qsM := &models.QuestionSetModel{Pool: pool}
 	examM := &models.ExamModel{
 		Pool:                    pool,
 		AppsScriptWebhookURL:    cfg.AppsScriptWebhookURL,
@@ -35,12 +36,14 @@ func Register(app *fiber.App, pool *pgxpool.Pool, cfg config.Config) {
 		Coordinators: coordM,
 		Exams:        examM,
 		Reviews:      reviewM,
+		QuestionSets: qsM,
 	}
 	adminC := &controllers.AdminController{
 		Coordinators: coordM,
 		Batches:      batchM,
 		Exams:        examM,
 		Reviews:      reviewM,
+		QuestionSets: qsM,
 	}
 
 	authLimiter := middleware.NewRateLimiter(20, time.Minute)
@@ -71,6 +74,7 @@ func Register(app *fiber.App, pool *pgxpool.Pool, cfg config.Config) {
 	coord.Get("/reviews", coordC.ListMyReviews)
 	coord.Patch("/reviews/:id/meet-link", coordC.UpdateReviewMeetLink)
 	coord.Put("/reviews/:id/evaluate", coordC.EvaluateReview)
+	coord.Get("/question-sets", coordC.ListMyQuestionSets)
 
 	// Admin routes (ADMIN)
 	admin := api.Group("/admin", authenticate, middleware.RequireAdmin)
@@ -93,4 +97,8 @@ func Register(app *fiber.App, pool *pgxpool.Pool, cfg config.Config) {
 	admin.Delete("/exams/:id", adminC.DeleteExam)
 	admin.Post("/exams/:id/students/assign", adminC.AutoAssignStudents)
 	admin.Get("/exams/:id/reviews", adminC.ListExamReviews)
+	admin.Get("/question-sets", adminC.ListQuestionSets)
+	admin.Post("/question-sets", adminC.CreateQuestionSet)
+	admin.Put("/question-sets/:id", adminC.UpdateQuestionSet)
+	admin.Delete("/question-sets/:id", adminC.DeleteQuestionSet)
 }

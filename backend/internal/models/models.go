@@ -93,16 +93,17 @@ type Exam struct {
 }
 
 type ExamCoordinator struct {
-	ID            string     `json:"id"`
-	ExamID        string     `json:"exam_id"`
-	UserID        string     `json:"user_id"`
-	Name          string     `json:"name"`
-	Email         string     `json:"email"`
-	BatchName     string     `json:"batch_name"`
-	RSVPStatus    string     `json:"rsvp_status"`
-	SlotOrder     int        `json:"slot_order"`
-	AccessGranted bool       `json:"access_granted"`
-	GrantedAt     *time.Time `json:"granted_at,omitempty"`
+	ID              string     `json:"id"`
+	ExamID          string     `json:"exam_id"`
+	UserID          string     `json:"user_id"`
+	Name            string     `json:"name"`
+	Email           string     `json:"email"`
+	BatchName       string     `json:"batch_name"`
+	RSVPStatus      string     `json:"rsvp_status"`
+	SlotOrder       int        `json:"slot_order"`
+	AccessGranted   bool       `json:"access_granted"`
+	GrantedAt       *time.Time `json:"granted_at,omitempty"`
+	QuestionSetName string     `json:"question_set_name,omitempty"`
 }
 
 type CoordinatorExamRequest struct {
@@ -137,4 +138,21 @@ type StudentReview struct {
 	Status           string     `json:"status"`
 	EvaluatedAt      *time.Time `json:"evaluated_at,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
+}
+
+type QuestionSet struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Questions []string  `json:"questions"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type CoordinatorQuestionSet struct {
+	ExamID          string   `json:"exam_id"`
+	ExamName        string   `json:"exam_name"`
+	ExamDate        string   `json:"exam_date"`
+	QuestionSetID   string   `json:"question_set_id"`
+	QuestionSetName string   `json:"question_set_name"`
+	Questions       []string `json:"questions"`
 }

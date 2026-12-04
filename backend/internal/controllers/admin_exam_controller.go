@@ -134,6 +134,10 @@ func (c *AdminController) ToggleExamCoordinator(ctx *fiber.Ctx) error {
 		}
 	}
 
+	if req.Selected && c.QuestionSets != nil {
+		_ = c.QuestionSets.AssignShuffledToExam(ctx.UserContext(), examID)
+	}
+
 	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"ok": true})
 }
 

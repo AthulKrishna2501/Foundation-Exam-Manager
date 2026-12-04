@@ -17,6 +17,7 @@ type CoordinatorController struct {
 	Coordinators *models.CoordinatorModel
 	Exams        *models.ExamModel
 	Reviews      *models.ReviewModel
+	QuestionSets *models.QuestionSetModel
 }
 
 type updateProfileRequest struct {
@@ -153,9 +154,23 @@ func (c *CoordinatorController) ExpressExamInterest(ctx *fiber.Ctx) error {
 		}
 	}
 
+	if c.QuestionSets != nil {
+		_ = c.QuestionSets.AssignShuffledToExam(reqCtx, examID)
+	}
+
 	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"message":       "Slot #" + strconv.Itoa(nextSlot) + " allocated successfully.",
 		"slot_order":    nextSlot,
 		"fully_staffed": fullyStaffed,
 	})
+}
+
+func (c *CoordinatorController) ListMyQuestionSets(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	sets, err := c.QuestionSets.ListForCoordinator(reqCtx, user.ID)
+	if err != nil {
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load assigned question sets.")
+	}
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"question_sets": sets})
 }

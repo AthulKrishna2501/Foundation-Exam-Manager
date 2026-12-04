@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
-import { AdminOverview, Batch, CoordinatorSummary, Exam, ExamCoordinator, StudentReview, UserProfile } from '../types';
+import { AdminOverview, Batch, CoordinatorSummary, Exam, ExamCoordinator, QuestionSet, StudentReview, UserProfile } from '../types';
 
 interface Props {
   user: UserProfile;
@@ -9,7 +9,7 @@ interface Props {
   onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
 }
 
-type AdminTab = 'overview' | 'coordinators' | 'exams' | 'all_exams';
+type AdminTab = 'overview' | 'coordinators' | 'exams' | 'all_exams' | 'question_sets';
 type FilterStatus = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
 type ExamFilterStatus = 'ALL' | 'UPCOMING' | 'PENDING' | 'COMPLETED';
 
@@ -61,6 +61,14 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [studentNamesInput, setStudentNamesInput] = useState('');
   const [assigningStudents, setAssigningStudents] = useState(false);
   const [reviewDetailTarget, setReviewDetailTarget] = useState<StudentReview | null>(null);
+
+  // Question Sets state
+  const [questionSets, setQuestionSets] = useState<QuestionSet[]>([]);
+  const [qsModalOpen, setQsModalOpen] = useState(false);
+  const [qsEditingId, setQsEditingId] = useState<string | null>(null);
+  const [qsNameInput, setQsNameInput] = useState('');
+  const [qsQuestionsInput, setQsQuestionsInput] = useState<string[]>(['']);
+  const [savingQs, setSavingQs] = useState(false);
 
   // All Exams directory tab state
   const [examStatusFilter, setExamStatusFilter] = useState<ExamFilterStatus>('ALL');
@@ -129,6 +137,74 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
       setExamReviews(res.reviews || []);
     } catch {
       setExamReviews([]);
+    }
+  }
+
+  async function loadQuestionSets() {
+    try {
+      const res = await apiRequest<{ question_sets: QuestionSet[] }>('/admin/question-sets');
+      setQuestionSets(res.question_sets || []);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to load question sets.', 'error');
+    }
+  }
+
+  function openCreateQuestionSet() {
+    setQsEditingId(null);
+    setQsNameInput(`Set ${questionSets.length + 1}`);
+    setQsQuestionsInput(['']);
+    setQsModalOpen(true);
+  }
+
+  function openEditQuestionSet(qs: QuestionSet) {
+    setQsEditingId(qs.id);
+    setQsNameInput(qs.name);
+    setQsQuestionsInput(qs.questions.length > 0 ? [...qs.questions] : ['']);
+    setQsModalOpen(true);
+  }
+
+  async function handleSaveQuestionSet(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = qsQuestionsInput.map((q) => q.trim()).filter(Boolean);
+    if (!qsNameInput.trim()) {
+      onToast('Question set name is required.', 'error');
+      return;
+    }
+    if (cleaned.length === 0) {
+      onToast('Add at least one question.', 'error');
+      return;
+    }
+    setSavingQs(true);
+    try {
+      if (qsEditingId) {
+        await apiRequest(`/admin/question-sets/${qsEditingId}`, {
+          method: 'PUT',
+          body: JSON.stringify({ name: qsNameInput.trim(), questions: cleaned }),
+        });
+        onToast('Question set updated.', 'success');
+      } else {
+        await apiRequest('/admin/question-sets', {
+          method: 'POST',
+          body: JSON.stringify({ name: qsNameInput.trim(), questions: cleaned }),
+        });
+        onToast('Question set created.', 'success');
+      }
+      setQsModalOpen(false);
+      await loadQuestionSets();
+    } catch (err: any) {
+      onToast(err.message || 'Failed to save question set.', 'error');
+    } finally {
+      setSavingQs(false);
+    }
+  }
+
+  async function handleDeleteQuestionSet(id: string, name: string) {
+    try {
+      await apiRequest(`/admin/question-sets/${id}`, { method: 'DELETE' });
+      onToast(`Deleted ${name}.`, 'success');
+      setQuestionSets((prev) => prev.filter((q) => q.id !== id));
+    } catch (err: any) {
+      onToast(err.message || 'Failed to delete question set.', 'error');
     }
   }
 
@@ -215,6 +291,12 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
       setExamReviews([]);
     }
   }, [activeExamId]);
+
+  useEffect(() => {
+    if (tab === 'question_sets' && questionSets.length === 0) {
+      loadQuestionSets();
+    }
+  }, [tab]);
 
   // Real-time polling (every 5s) so Admin sees live coordinator slot allocations
   useEffect(() => {
@@ -607,6 +689,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
             {navBtn('coordinators', 'group', 'Coordinators', overview.pending)}
             {navBtn('exams', 'assignment', 'Exam Management', overview.active_exams)}
             {navBtn('all_exams', 'fact_check', 'All Exams', overview.total_exams)}
+            {navBtn('question_sets', 'quiz', 'Question Sets', questionSets.length || undefined)}
           </nav>
         </div>
 
@@ -1172,7 +1255,14 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                                   </td>
                                   <td className="py-2.5 px-4">
                                     <div className="font-medium text-white">{ec.name}</div>
-                                    <div className="text-xs text-slate-400">{ec.email}</div>
+                                    <div className="text-xs text-slate-400 flex items-center gap-2">
+                                      <span>{ec.email}</span>
+                                      {ec.question_set_name && (
+                                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold">
+                                          {ec.question_set_name}
+                                        </span>
+                                      )}
+                                    </div>
                                   </td>
                                   <td className="py-2.5 px-4">
                                     <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">
@@ -1516,7 +1606,175 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
             </div>
           </div>
         )}
+
+        {tab === 'question_sets' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl font-bold text-white">Question Sets</h1>
+                <p className="text-sm text-slate-400">
+                  Manage review question sets. Sets are shuffled and automatically assigned to exam coordinators.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openCreateQuestionSet}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-base">add</span>
+                Add New Set
+              </button>
+            </div>
+
+            {questionSets.length === 0 ? (
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-10 text-center text-sm text-slate-500">
+                No question sets found. Click &ldquo;Add New Set&rdquo; to create one.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {questionSets.map((qs) => (
+                  <div
+                    key={qs.id}
+                    className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800/70">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                            {qs.name}
+                          </span>
+                          <span className="text-xs text-slate-400">{qs.questions.length} question(s)</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditQuestionSet(qs)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteQuestionSet(qs.id, qs.name)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-xs font-semibold text-rose-300"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                      <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
+                        {qs.questions.map((q, idx) => (
+                          <li key={idx} className="leading-relaxed">
+                            {q}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </main>
+
+      {/* Question Set Create/Edit Modal */}
+      {qsModalOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !savingQs && setQsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">
+                {qsEditingId ? 'Edit Question Set' : 'Add New Question Set'}
+              </h3>
+              <button
+                type="button"
+                disabled={savingQs}
+                onClick={() => setQsModalOpen(false)}
+                className="text-slate-400 hover:text-white text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveQuestionSet} className="space-y-4">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Set Name</label>
+                <input
+                  type="text"
+                  required
+                  value={qsNameInput}
+                  onChange={(e) => setQsNameInput(e.target.value)}
+                  placeholder="e.g. Set 15"
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs text-slate-300">Questions</label>
+                  <button
+                    type="button"
+                    onClick={() => setQsQuestionsInput((prev) => [...prev, ''])}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-xs font-semibold"
+                  >
+                    + Add Question
+                  </button>
+                </div>
+
+                {qsQuestionsInput.map((q, idx) => (
+                  <div key={idx} className="flex items-start gap-2">
+                    <span className="text-xs text-slate-500 pt-2.5 w-5 text-right shrink-0">{idx + 1}.</span>
+                    <textarea
+                      rows={2}
+                      value={q}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setQsQuestionsInput((prev) => prev.map((item, i) => (i === idx ? val : item)));
+                      }}
+                      placeholder={`Enter question #${idx + 1}...`}
+                      className="flex-1 px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white focus:outline-none focus:border-indigo-500"
+                    />
+                    {qsQuestionsInput.length > 1 && (
+                      <button
+                        type="button"
+                        title="Remove Question"
+                        onClick={() => setQsQuestionsInput((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">delete</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={savingQs}
+                  onClick={() => setQsModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQs}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white"
+                >
+                  {savingQs ? 'Saving...' : qsEditingId ? 'Save Changes' : 'Create Set'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Exam Coordinators Detail Modal */}
       {examDetailTarget && (

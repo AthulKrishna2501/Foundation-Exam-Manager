@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../api/client';
-import { CoordinatorExamRequest, NotificationItem, StudentReview, UserProfile } from '../types';
+import { CoordinatorExamRequest, CoordinatorQuestionSet, NotificationItem, StudentReview, UserProfile } from '../types';
 
 interface Props {
   user: UserProfile;
@@ -19,6 +19,7 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
   // Live API State
   const [examRequests, setExamRequests] = useState<CoordinatorExamRequest[]>([]);
   const [reviews, setReviews] = useState<StudentReview[]>([]);
+  const [assignedSets, setAssignedSets] = useState<CoordinatorQuestionSet[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
@@ -40,13 +41,15 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
 
   async function loadCoordinatorData() {
     try {
-      const [reqRes, revRes, notifRes] = await Promise.all([
+      const [reqRes, revRes, qsRes, notifRes] = await Promise.all([
         apiRequest<{ exam_requests: CoordinatorExamRequest[] }>('/coordinator/exam-requests'),
         apiRequest<{ reviews: StudentReview[] }>('/coordinator/reviews'),
+        apiRequest<{ question_sets: CoordinatorQuestionSet[] }>('/coordinator/question-sets'),
         apiRequest<{ notifications: NotificationItem[] }>('/coordinator/notifications'),
       ]);
       setExamRequests(reqRes.exam_requests || []);
       setReviews(revRes.reviews || []);
+      setAssignedSets(qsRes.question_sets || []);
       setNotifications(notifRes.notifications || []);
     } catch {
       // Non-fatal background refresh
@@ -472,6 +475,58 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                 </span>
               </div>
             </div>
+
+            {assignedSets.length > 0 && (
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-white">Assigned Question Sets</h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Use these questions during your Google Meet student reviews.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {assignedSets.map((qs) => (
+                    <div
+                      key={`${qs.exam_id}-${qs.question_set_id}`}
+                      className="rounded-xl bg-[#121622] border border-slate-800 p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-white">{qs.exam_name}</div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">{qs.exam_date}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                            {qs.question_set_name}
+                          </span>
+                          <button
+                            type="button"
+                            title="Copy Questions"
+                            onClick={() => {
+                              const text = `${qs.question_set_name} (${qs.exam_name})\n` + qs.questions.map((q, i) => `${i + 1}. ${q}`).join('\n');
+                              navigator.clipboard.writeText(text);
+                              onToast?.(`${qs.question_set_name} questions copied!`, 'success');
+                            }}
+                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">content_copy</span>
+                          </button>
+                        </div>
+                      </div>
+                      <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
+                        {qs.questions.map((q, idx) => (
+                          <li key={idx} className="leading-relaxed">
+                            {q}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">

@@ -93,6 +93,7 @@ export interface ExamCoordinator {
   slot_order: number;
   access_granted: boolean;
   granted_at?: string;
+  question_set_name?: string;
 }
 
 export interface CoordinatorExamRequest {
@@ -127,4 +128,21 @@ export interface StudentReview {
   status: 'PENDING' | 'COMPLETED';
   evaluated_at?: string;
   created_at: string;
+}
+
+export interface QuestionSet {
+  id: string;
+  name: string;
+  questions: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CoordinatorQuestionSet {
+  exam_id: string;
+  exam_name: string;
+  exam_date: string;
+  question_set_id: string;
+  question_set_name: string;
+  questions: string[];
 }

@@ -255,10 +255,12 @@ func (m *ExamModel) ListCoordinators(ctx context.Context, examID string) ([]Exam
 	rows, err := m.Pool.Query(ctx, `
 		SELECT
 			ec.id, ec.exam_id, ec.user_id, u.name, u.email, COALESCE(b.batch_name, ''),
-			ec.rsvp_status, ec.slot_order, ec.access_granted, ec.granted_at
+			ec.rsvp_status, ec.slot_order, ec.access_granted, ec.granted_at,
+			COALESCE(qs.name, '')
 		FROM exam_coordinators ec
 		JOIN users u ON u.id = ec.user_id
 		LEFT JOIN batches b ON b.id = u.batch_id
+		LEFT JOIN question_sets qs ON qs.id = ec.question_set_id
 		WHERE ec.exam_id = $1
 		ORDER BY CASE WHEN ec.slot_order > 0 THEN ec.slot_order ELSE 999999 END ASC, ec.created_at ASC
 	`, examID)
@@ -273,6 +275,7 @@ func (m *ExamModel) ListCoordinators(ctx context.Context, examID string) ([]Exam
 		if err := rows.Scan(
 			&ec.ID, &ec.ExamID, &ec.UserID, &ec.Name, &ec.Email, &ec.BatchName,
 			&ec.RSVPStatus, &ec.SlotOrder, &ec.AccessGranted, &ec.GrantedAt,
+			&ec.QuestionSetName,
 		); err != nil {
 			return nil, err
 		}

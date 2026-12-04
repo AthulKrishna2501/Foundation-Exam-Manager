@@ -17,6 +17,7 @@ type AdminController struct {
 	Batches      *models.BatchModel
 	Exams        *models.ExamModel
 	Reviews      *models.ReviewModel
+	QuestionSets *models.QuestionSetModel
 }
 
 type rejectRequest struct {
