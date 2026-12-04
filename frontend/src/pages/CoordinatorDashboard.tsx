@@ -8,7 +8,7 @@ interface Props {
   onToast?: (msg: string, type?: 'info' | 'success' | 'error') => void;
 }
 
-type Tab = 'dashboard' | 'exams';
+type Tab = 'dashboard' | 'exams' | 'question_sets';
 
 export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => {
   const [tab, setTab] = useState<Tab>('dashboard');
@@ -204,21 +204,28 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
     );
   };
 
-  const navBtn = (id: Tab, icon: string, label: string) => {
+  const navBtn = (id: Tab, icon: string, label: string, badge?: number) => {
     const active = tab === id;
     return (
       <button
         onClick={() => setTab(id)}
-        className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+        className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
           active
             ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40 shadow-sm'
             : 'text-slate-400 border border-transparent hover:bg-[#121622] hover:text-slate-200'
         }`}
       >
-        <span className={`material-symbols-outlined text-lg ${active ? 'text-indigo-400' : 'text-slate-400'}`}>
-          {icon}
+        <span className="flex items-center gap-3">
+          <span className={`material-symbols-outlined text-lg ${active ? 'text-indigo-400' : 'text-slate-400'}`}>
+            {icon}
+          </span>
+          <span>{label}</span>
         </span>
-        <span>{label}</span>
+        {badge !== undefined && badge > 0 && (
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+            {badge}
+          </span>
+        )}
       </button>
     );
   };
@@ -241,6 +248,7 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
           <nav className="flex lg:flex-col gap-2">
             {navBtn('dashboard', 'dashboard', 'Dashboard')}
             {navBtn('exams', 'assignment', 'Exams')}
+            {navBtn('question_sets', 'quiz', 'Question Sets', assignedSets.length || undefined)}
           </nav>
         </div>
 
@@ -476,69 +484,6 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
               </div>
             </div>
 
-            {assignedSets.length > 0 && (
-              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-display text-base font-bold text-white">Assigned Question Sets &amp; Exam Sheets</h2>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Shared by Admin after approval. Open your exam sheet and use these questions during reviews.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {assignedSets.map((qs) => (
-                    <div
-                      key={`${qs.exam_id}-${qs.question_set_id}`}
-                      className="rounded-xl bg-[#121622] border border-slate-800 p-4 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-semibold text-white">{qs.exam_name}</div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">{qs.exam_date}</div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                            {qs.question_set_name}
-                          </span>
-                          {qs.spreadsheet_url && (
-                            <a
-                              href={qs.spreadsheet_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1"
-                            >
-                              <span>Open Sheet</span>
-                              <span className="material-symbols-outlined text-[13px]">open_in_new</span>
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            title="Copy Questions"
-                            onClick={() => {
-                              const text = `${qs.question_set_name} (${qs.exam_name})\n` + qs.questions.map((q, i) => `${i + 1}. ${q}`).join('\n');
-                              navigator.clipboard.writeText(text);
-                              onToast?.(`${qs.question_set_name} questions copied!`, 'success');
-                            }}
-                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">content_copy</span>
-                          </button>
-                        </div>
-                      </div>
-                      <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
-                        {qs.questions.map((q, idx) => (
-                          <li key={idx} className="leading-relaxed">
-                            {q}
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -668,6 +613,85 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                 </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {tab === 'question_sets' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white tracking-tight">
+                Question Sets &amp; Exam Sheets
+              </h1>
+              <p className="text-sm text-slate-400 mt-1">
+                Assigned question sets and Google Sheets shared with you after Admin approval.
+              </p>
+            </div>
+
+            {assignedSets.length === 0 ? (
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-12 text-center text-sm text-slate-500">
+                No question sets or exam sheets have been shared with you yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {assignedSets.map((qs) => (
+                  <div
+                    key={`${qs.exam_id}-${qs.question_set_id}`}
+                    className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-800/70">
+                      <div>
+                        <h2 className="text-sm font-bold text-white">{qs.exam_name}</h2>
+                        <div className="text-xs text-slate-400 mt-0.5">{qs.exam_date}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                          {qs.question_set_name}
+                        </span>
+                        {qs.spreadsheet_url && (
+                          <a
+                            href={qs.spreadsheet_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1"
+                          >
+                            <span>Open Sheet</span>
+                            <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          title="Copy Questions"
+                          onClick={() => {
+                            const text =
+                              `${qs.question_set_name} (${qs.exam_name})\n` +
+                              qs.questions.map((q, i) => `${i + 1}. ${q}`).join('\n');
+                            navigator.clipboard.writeText(text);
+                            onToast?.(`${qs.question_set_name} questions copied!`, 'success');
+                          }}
+                          className="p-1.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">content_copy</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {qs.questions.map((q, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-start gap-3 p-3 rounded-xl bg-[#121622] border border-slate-800/70"
+                        >
+                          <span className="w-6 h-6 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <p className="text-xs text-slate-200 leading-relaxed">{q}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
