@@ -2,6 +2,8 @@ package controllers
 
 import (
 	"errors"
+	"regexp"
+	"strings"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
@@ -11,6 +13,8 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5"
 )
+
+var validBatchNameRe = regexp.MustCompile(`^[A-Z0-9]{2,30}$`)
 
 type AuthController struct {
 	Users     *models.UserModel
@@ -23,6 +27,7 @@ type signupRequest struct {
 	Email                 string `json:"email"`
 	Phone                 string `json:"phone"`
 	BatchID               string `json:"batch_id"`
+	BatchName             string `json:"batch_name"`
 	Password              string `json:"password"`
 	IsExistingCoordinator bool   `json:"is_existing_coordinator"`
 }
@@ -42,6 +47,7 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 	email := validation.NormalizeEmail(req.Email)
 	phone, phoneOK := validation.NormalizePhone(req.Phone)
 	batchID := validation.SanitizeText(req.BatchID)
+	batchName := strings.ToUpper(validation.SanitizeText(req.BatchName))
 
 	if len(name) < 2 {
 		return views.Error(ctx, fiber.StatusBadRequest, "Full name must be at least 2 characters.")
@@ -52,8 +58,8 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 	if !phoneOK {
 		return views.Error(ctx, fiber.StatusBadRequest, "Phone number must contain 10 to 15 digits.")
 	}
-	if !validation.IsValidUUID(batchID) {
-		return views.Error(ctx, fiber.StatusBadRequest, "Please select a valid batch.")
+	if !validation.IsValidUUID(batchID) && !validBatchNameRe.MatchString(batchName) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Please select a batch or enter a valid batch name (uppercase letters and numbers, no spaces).")
 	}
 	if len(req.Password) < 8 {
 		return views.Error(ctx, fiber.StatusBadRequest, "Password must be at least 8 characters.")
@@ -61,11 +67,19 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 
 	reqCtx := ctx.UserContext()
 
-	if _, err := c.Batches.GetActiveName(reqCtx, batchID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return views.Error(ctx, fiber.StatusBadRequest, "Selected batch is invalid or inactive.")
+	if validation.IsValidUUID(batchID) {
+		if _, err := c.Batches.GetActiveName(reqCtx, batchID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return views.Error(ctx, fiber.StatusBadRequest, "Selected batch is invalid or inactive.")
+			}
+			return views.Error(ctx, fiber.StatusInternalServerError, "Failed to verify batch.")
 		}
-		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to verify batch.")
+	} else {
+		var err error
+		batchID, err = c.Batches.GetOrCreateByName(reqCtx, batchName)
+		if err != nil {
+			return views.Error(ctx, fiber.StatusInternalServerError, "Failed to save batch.")
+		}
 	}
 
 	dupExists, err := c.Users.ExistsByEmailOrPhone(reqCtx, email, phone)

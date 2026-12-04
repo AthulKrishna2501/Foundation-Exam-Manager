@@ -880,15 +880,18 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                       <input
                         type="text"
                         required
+                        pattern="[A-Z0-9]+"
+                        title="Uppercase letters and numbers only, no spaces"
                         value={batchInput}
                         onFocus={() => setBatchDropdownOpen(true)}
                         onBlur={() => setTimeout(() => setBatchDropdownOpen(false), 150)}
                         onChange={(e) => {
-                          setBatchInput(e.target.value);
+                          const formatted = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                          setBatchInput(formatted);
                           setBatchDropdownOpen(true);
                         }}
                         placeholder="Select or type batch (e.g. FP138)"
-                        className="w-full pl-3.5 pr-9 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full pl-3.5 pr-9 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white focus:outline-none focus:border-indigo-500 uppercase"
                       />
                       <button
                         type="button"
@@ -933,9 +936,16 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                           !batches.some(
                             (b) => b.batch_name.toLowerCase() === batchInput.trim().toLowerCase()
                           ) && (
-                            <div className="px-3.5 py-2 text-[11px] text-slate-400 border-t border-slate-800">
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setBatchDropdownOpen(false);
+                              }}
+                              className="w-full text-left px-3.5 py-2 text-[11px] text-slate-400 hover:bg-slate-800 border-t border-slate-800"
+                            >
                               Use custom batch: <strong className="text-white">{batchInput.trim()}</strong>
-                            </div>
+                            </button>
                           )}
                       </div>
                     )}

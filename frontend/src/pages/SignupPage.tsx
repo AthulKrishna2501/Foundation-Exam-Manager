@@ -16,6 +16,8 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [batchId, setBatchId] = useState('');
+  const [batchInput, setBatchInput] = useState('');
+  const [batchDropdownOpen, setBatchDropdownOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -51,6 +53,7 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
           email,
           phone,
           batch_id: batchId,
+          batch_name: batchInput,
           password,
           is_existing_coordinator: isExisting,
         }),
@@ -209,25 +212,88 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                 </div>
               </div>
 
-              <div>
+              <div className="relative">
                 <label className="block text-slate-300 text-xs font-medium mb-1">
                   Batch <span className="text-rose-400">*</span>
                 </label>
-                <select
-                  required
-                  value={batchId}
-                  onChange={(e) => setBatchId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-                >
-                  <option value="" disabled>
-                    Select Batch
-                  </option>
-                  {localBatches.map((b) => (
-                    <option key={b.id} value={b.id} className="bg-[#121622] text-slate-200">
-                      {b.batch_name}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    pattern="[A-Z0-9]{2,}"
+                    title="Uppercase letters and numbers only, no spaces (min 2 characters)"
+                    value={batchInput}
+                    onFocus={() => setBatchDropdownOpen(true)}
+                    onBlur={() => setTimeout(() => setBatchDropdownOpen(false), 150)}
+                    onChange={(e) => {
+                      const formatted = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                      setBatchInput(formatted);
+                      const matched = localBatches.find((b) => b.batch_name.toUpperCase() === formatted);
+                      setBatchId(matched ? matched.id : '');
+                      setBatchDropdownOpen(true);
+                    }}
+                    placeholder="Select or type batch (e.g. FP138)"
+                    className="w-full pl-3.5 pr-9 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 uppercase"
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setBatchDropdownOpen((prev) => !prev);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">
+                      {batchDropdownOpen ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+                </div>
+                {batchDropdownOpen && (
+                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-lg bg-[#121622] border border-slate-700 shadow-xl py-1">
+                    {localBatches
+                      .filter(
+                        (b) =>
+                          !batchInput.trim() ||
+                          b.batch_name.toUpperCase().includes(batchInput.trim().toUpperCase())
+                      )
+                      .map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setBatchId(b.id);
+                            setBatchInput(b.batch_name);
+                            setBatchDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 text-xs transition-colors ${
+                            batchInput.toUpperCase() === b.batch_name.toUpperCase()
+                              ? 'bg-indigo-600/20 text-indigo-300 font-semibold'
+                              : 'text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          {b.batch_name}
+                        </button>
+                      ))}
+                    {batchInput.trim().length >= 2 &&
+                      !localBatches.some(
+                        (b) => b.batch_name.toUpperCase() === batchInput.trim().toUpperCase()
+                      ) && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setBatchId('');
+                            setBatchDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3.5 py-2 text-[11px] text-slate-400 hover:bg-slate-800 border-t border-slate-800"
+                        >
+                          Use custom batch: <strong className="text-white">{batchInput.trim()}</strong>
+                        </button>
+                      )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

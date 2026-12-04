@@ -70,3 +70,14 @@ func (m *BatchModel) Create(ctx context.Context, batchName string) (Batch, error
 	`, batchName).Scan(&b.ID, &b.BatchName, &b.IsActive, &b.CreatedAt)
 	return b, err
 }
+
+func (m *BatchModel) GetOrCreateByName(ctx context.Context, batchName string) (string, error) {
+	var id string
+	err := m.Pool.QueryRow(ctx, `
+		INSERT INTO batches (batch_name, is_active)
+		VALUES ($1, TRUE)
+		ON CONFLICT (batch_name) DO UPDATE SET is_active = TRUE
+		RETURNING id
+	`, batchName).Scan(&id)
+	return id, err
+}
