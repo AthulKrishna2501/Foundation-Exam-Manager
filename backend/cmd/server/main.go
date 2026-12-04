@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -12,6 +11,8 @@ import (
 	"coordinator-platform/internal/config"
 	"coordinator-platform/internal/db"
 	"coordinator-platform/internal/routes"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 func main() {
@@ -30,15 +31,15 @@ func main() {
 		log.Fatalf("database migrations failed: %v", err)
 	}
 
-	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           routes.Register(pool, cfg),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	app := fiber.New(fiber.Config{
+		ReadTimeout:           10 * time.Second,
+		DisableStartupMessage: true,
+	})
+	routes.Register(app, pool, cfg)
 
 	go func() {
-		log.Printf("Server listening on http://localhost:%s", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Printf("Fiber server listening on http://localhost:%s", cfg.Port)
+		if err := app.Listen(":" + cfg.Port); err != nil {
 			log.Fatalf("server error: %v", err)
 		}
 	}()
@@ -47,8 +48,8 @@ func main() {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
 
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer shutdownCancel()
-	_ = srv.Shutdown(shutdownCtx)
+	if err := app.ShutdownWithTimeout(10 * time.Second); err != nil {
+		log.Printf("server shutdown error: %v", err)
+	}
 	log.Println("Server stopped gracefully.")
 }

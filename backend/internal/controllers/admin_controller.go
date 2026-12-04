@@ -2,13 +2,14 @@ package controllers
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
 	"coordinator-platform/internal/validation"
 	"coordinator-platform/internal/views"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 type AdminController struct {
@@ -30,191 +31,167 @@ type holdRequest struct {
 	HoldReason string `json:"hold_reason"`
 }
 
-func (c *AdminController) Overview(w http.ResponseWriter, r *http.Request) {
-	ov, err := c.Coordinators.AdminOverview(r.Context())
+func (c *AdminController) Overview(ctx *fiber.Ctx) error {
+	ov, err := c.Coordinators.AdminOverview(ctx.UserContext())
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load admin overview.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load admin overview.")
 	}
-	views.JSON(w, http.StatusOK, ov)
+	return views.JSON(ctx, fiber.StatusOK, ov)
 }
 
-func (c *AdminController) ListCoordinators(w http.ResponseWriter, r *http.Request) {
-	statusFilter := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
-	search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
+func (c *AdminController) ListCoordinators(ctx *fiber.Ctx) error {
+	statusFilter := strings.ToUpper(strings.TrimSpace(ctx.Query("status")))
+	search := strings.ToLower(strings.TrimSpace(ctx.Query("search")))
 
 	if statusFilter == "" {
 		statusFilter = "ALL"
 	}
 	if !map[string]bool{"ALL": true, "PENDING": true, "APPROVED": true, "REJECTED": true}[statusFilter] {
-		views.Error(w, http.StatusBadRequest, "Invalid status filter.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid status filter.")
 	}
 
-	list, err := c.Coordinators.ListAll(r.Context(), statusFilter, search)
+	list, err := c.Coordinators.ListAll(ctx.UserContext(), statusFilter, search)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load coordinators.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load coordinators.")
 	}
-	views.JSON(w, http.StatusOK, map[string]any{"coordinators": list})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"coordinators": list})
 }
 
-func (c *AdminController) GetCoordinatorDetails(w http.ResponseWriter, r *http.Request) {
-	coordID := r.PathValue("id")
+func (c *AdminController) GetCoordinatorDetails(ctx *fiber.Ctx) error {
+	coordID := ctx.Params("id")
 	if !validation.IsValidUUID(coordID) {
-		views.Error(w, http.StatusBadRequest, "Invalid coordinator ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid coordinator ID.")
 	}
 
-	coord, err := c.Coordinators.GetDetails(r.Context(), coordID)
+	coord, err := c.Coordinators.GetDetails(ctx.UserContext(), coordID)
 	if err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Coordinator not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Coordinator not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to load coordinator details.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load coordinator details.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"coordinator": coord})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"coordinator": coord})
 }
 
-func (c *AdminController) ApproveCoordinator(w http.ResponseWriter, r *http.Request) {
-	adminUser, _ := auth.UserFromContext(r.Context())
-	coordID := r.PathValue("id")
+func (c *AdminController) ApproveCoordinator(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	adminUser, _ := auth.UserFromContext(reqCtx)
+	coordID := ctx.Params("id")
 	if !validation.IsValidUUID(coordID) {
-		views.Error(w, http.StatusBadRequest, "Invalid coordinator ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid coordinator ID.")
 	}
 
-	if err := c.Coordinators.Approve(r.Context(), coordID, adminUser.ID); err != nil {
+	if err := c.Coordinators.Approve(reqCtx, coordID, adminUser.ID); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Coordinator application not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Coordinator application not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to approve coordinator.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to approve coordinator.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]string{
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"message": "Coordinator approved successfully.",
 		"status":  models.StatusApproved,
 	})
 }
 
-func (c *AdminController) RejectCoordinator(w http.ResponseWriter, r *http.Request) {
-	adminUser, _ := auth.UserFromContext(r.Context())
-	coordID := r.PathValue("id")
+func (c *AdminController) RejectCoordinator(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	adminUser, _ := auth.UserFromContext(reqCtx)
+	coordID := ctx.Params("id")
 	if !validation.IsValidUUID(coordID) {
-		views.Error(w, http.StatusBadRequest, "Invalid coordinator ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid coordinator ID.")
 	}
 
 	var req rejectRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	reason := validation.SanitizeText(req.RejectionReason)
 	if len(reason) < 3 {
-		views.Error(w, http.StatusBadRequest, "Rejection reason must be at least 3 characters.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Rejection reason must be at least 3 characters.")
 	}
 
-	if err := c.Coordinators.Reject(r.Context(), coordID, adminUser.ID, reason); err != nil {
+	if err := c.Coordinators.Reject(reqCtx, coordID, adminUser.ID, reason); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Coordinator application not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Coordinator application not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to reject coordinator.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to reject coordinator.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]string{
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"message":          "Coordinator rejected.",
 		"status":           models.StatusRejected,
 		"rejection_reason": reason,
 	})
 }
 
-func (c *AdminController) ListBatches(w http.ResponseWriter, r *http.Request) {
-	batches, err := c.Batches.ListAll(r.Context())
+func (c *AdminController) ListBatches(ctx *fiber.Ctx) error {
+	batches, err := c.Batches.ListAll(ctx.UserContext())
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load batches.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load batches.")
 	}
-	views.JSON(w, http.StatusOK, map[string]any{"batches": batches})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"batches": batches})
 }
 
-func (c *AdminController) CreateBatch(w http.ResponseWriter, r *http.Request) {
+func (c *AdminController) CreateBatch(ctx *fiber.Ctx) error {
 	var req createBatchRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	batchName := strings.ToUpper(validation.SanitizeText(req.BatchName))
 	if len(batchName) < 2 {
-		views.Error(w, http.StatusBadRequest, "Batch name must be at least 2 characters.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Batch name must be at least 2 characters.")
 	}
 
-	b, err := c.Batches.Create(r.Context(), batchName)
+	b, err := c.Batches.Create(ctx.UserContext(), batchName)
 	if err != nil {
-		views.Error(w, http.StatusConflict, "Batch already exists or could not be created.")
-		return
+		return views.Error(ctx, fiber.StatusConflict, "Batch already exists or could not be created.")
 	}
 
-	views.JSON(w, http.StatusCreated, map[string]any{"batch": b})
+	return views.JSON(ctx, fiber.StatusCreated, fiber.Map{"batch": b})
 }
 
-func (c *AdminController) HoldCoordinator(w http.ResponseWriter, r *http.Request) {
-	coordID := r.PathValue("id")
+func (c *AdminController) HoldCoordinator(ctx *fiber.Ctx) error {
+	coordID := ctx.Params("id")
 	if !validation.IsValidUUID(coordID) {
-		views.Error(w, http.StatusBadRequest, "Invalid coordinator ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid coordinator ID.")
 	}
 
 	var req holdRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	reason := validation.SanitizeText(req.HoldReason)
 	if len(reason) < 2 {
-		views.Error(w, http.StatusBadRequest, "Hold reason is required.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Hold reason is required.")
 	}
 
-	if err := c.Coordinators.Hold(r.Context(), coordID, reason); err != nil {
+	if err := c.Coordinators.Hold(ctx.UserContext(), coordID, reason); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Coordinator not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Coordinator not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to place coordinator on hold.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to place coordinator on hold.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"on_hold": true, "hold_reason": reason})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"on_hold": true, "hold_reason": reason})
 }
 
-func (c *AdminController) UnholdCoordinator(w http.ResponseWriter, r *http.Request) {
-	coordID := r.PathValue("id")
+func (c *AdminController) UnholdCoordinator(ctx *fiber.Ctx) error {
+	coordID := ctx.Params("id")
 	if !validation.IsValidUUID(coordID) {
-		views.Error(w, http.StatusBadRequest, "Invalid coordinator ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid coordinator ID.")
 	}
 
-	if err := c.Coordinators.Unhold(r.Context(), coordID); err != nil {
+	if err := c.Coordinators.Unhold(ctx.UserContext(), coordID); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Coordinator not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Coordinator not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to remove hold.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to remove hold.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"on_hold": false})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"on_hold": false})
 }

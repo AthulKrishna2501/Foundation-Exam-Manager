@@ -1,43 +1,27 @@
 package middleware
 
 import (
-	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"coordinator-platform/internal/auth"
-	"coordinator-platform/internal/views"
 	"coordinator-platform/internal/models"
+	"coordinator-platform/internal/views"
 
+	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CORS adds Cross-Origin Resource Sharing headers and handles preflight OPTIONS requests.
-func CORS(allowedOrigin string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			origin := r.Header.Get("Origin")
-			if allowedOrigin == "*" || origin == allowedOrigin {
-				if origin != "" {
-					w.Header().Set("Access-Control-Allow-Origin", origin)
-				} else {
-					w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
-				}
-			}
-			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-
-			if r.Method == http.MethodOptions {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
+// CORS returns a Fiber CORS middleware configured for the allowed origin.
+func CORS(allowedOrigin string) fiber.Handler {
+	return cors.New(cors.Config{
+		AllowOrigins:     allowedOrigin,
+		AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+		AllowHeaders:     "Content-Type,Authorization",
+		AllowCredentials: allowedOrigin != "*",
+	})
 }
 
 // RateLimiter provides a simple per-IP sliding-window rate limiter for auth endpoints.
@@ -58,9 +42,9 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 }
 
 // Middleware rejects requests exceeding the per-IP rate limit with 429 Too Many Requests.
-func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r)
+func (rl *RateLimiter) Middleware() fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		ip := c.IP()
 		now := time.Now()
 		cutoff := now.Add(-rl.window)
 
@@ -75,98 +59,74 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 		if len(kept) >= rl.limit {
 			rl.buckets[ip] = kept
 			rl.mu.Unlock()
-			views.Error(w, http.StatusTooManyRequests, "Too many requests. Please try again shortly.")
-			return
+			return views.Error(c, fiber.StatusTooManyRequests, "Too many requests. Please try again shortly.")
 		}
 		rl.buckets[ip] = append(kept, now)
 		rl.mu.Unlock()
 
-		next.ServeHTTP(w, r)
-	})
-}
-
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
+		return c.Next()
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 // Authenticate validates the Bearer JWT and fetches the user's live role/status from PostgreSQL.
-func Authenticate(pool *pgxpool.Pool, jwtSecret string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authHeader := r.Header.Get("Authorization")
-			if !strings.HasPrefix(authHeader, "Bearer ") {
-				views.Error(w, http.StatusUnauthorized, "Missing or invalid authorization token.")
-				return
-			}
+func Authenticate(pool *pgxpool.Pool, jwtSecret string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		authHeader := c.Get("Authorization")
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			return views.Error(c, fiber.StatusUnauthorized, "Missing or invalid authorization token.")
+		}
 
-			tokenStr := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-			claims, err := auth.ParseToken(tokenStr, jwtSecret)
-			if err != nil {
-				views.Error(w, http.StatusUnauthorized, "Invalid or expired token.")
-				return
-			}
+		tokenStr := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		claims, err := auth.ParseToken(tokenStr, jwtSecret)
+		if err != nil {
+			return views.Error(c, fiber.StatusUnauthorized, "Invalid or expired token.")
+		}
 
-			var user auth.ContextUser
-			var appStatus, rejectionReason *string
-			err = pool.QueryRow(r.Context(), `
-				SELECT u.id, u.role, ca.status, ca.rejection_reason
-				FROM users u
-				LEFT JOIN coordinator_applications ca ON ca.user_id = u.id
-				WHERE u.id = $1
-			`, claims.UserID).Scan(&user.ID, &user.Role, &appStatus, &rejectionReason)
-			if err != nil {
-				views.Error(w, http.StatusUnauthorized, "User account not found.")
-				return
-			}
+		var user auth.ContextUser
+		var appStatus, rejectionReason *string
+		err = pool.QueryRow(c.UserContext(), `
+			SELECT u.id, u.role, ca.status, ca.rejection_reason
+			FROM users u
+			LEFT JOIN coordinator_applications ca ON ca.user_id = u.id
+			WHERE u.id = $1
+		`, claims.UserID).Scan(&user.ID, &user.Role, &appStatus, &rejectionReason)
+		if err != nil {
+			return views.Error(c, fiber.StatusUnauthorized, "User account not found.")
+		}
 
-			if appStatus != nil {
-				user.Status = *appStatus
-			}
-			if rejectionReason != nil {
-				user.RejectionReason = *rejectionReason
-			}
+		if appStatus != nil {
+			user.Status = *appStatus
+		}
+		if rejectionReason != nil {
+			user.RejectionReason = *rejectionReason
+		}
 
-			next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), user)))
-		})
+		c.SetUserContext(auth.WithUser(c.UserContext(), user))
+		return c.Next()
 	}
 }
 
 // RequireAdmin allows only authenticated users with role ADMIN.
-func RequireAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, ok := auth.UserFromContext(r.Context())
-		if !ok || user.Role != models.RoleAdmin {
-			views.Error(w, http.StatusForbidden, "Admin access required.")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func RequireAdmin(c *fiber.Ctx) error {
+	user, ok := auth.UserFromContext(c.UserContext())
+	if !ok || user.Role != models.RoleAdmin {
+		return views.Error(c, fiber.StatusForbidden, "Admin access required.")
+	}
+	return c.Next()
 }
 
 // RequireApprovedCoordinator allows only STUDENT_COORDINATOR users whose application status is APPROVED.
-func RequireApprovedCoordinator(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, ok := auth.UserFromContext(r.Context())
-		if !ok || user.Role != models.RoleCoordinator {
-			views.Error(w, http.StatusForbidden, "Coordinator access required.")
-			return
-		}
-		if user.Status != models.StatusApproved {
-			views.JSON(w, http.StatusForbidden, map[string]string{
-				"error":            "Your coordinator account is not approved yet.",
-				"status":           user.Status,
-				"rejection_reason": user.RejectionReason,
-			})
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func RequireApprovedCoordinator(c *fiber.Ctx) error {
+	user, ok := auth.UserFromContext(c.UserContext())
+	if !ok || user.Role != models.RoleCoordinator {
+		return views.Error(c, fiber.StatusForbidden, "Coordinator access required.")
+	}
+	if user.Status != models.StatusApproved {
+		return views.JSON(c, fiber.StatusForbidden, fiber.Map{
+			"error":            "Your coordinator account is not approved yet.",
+			"status":           user.Status,
+			"rejection_reason": user.RejectionReason,
+		})
+	}
+	return c.Next()
 }

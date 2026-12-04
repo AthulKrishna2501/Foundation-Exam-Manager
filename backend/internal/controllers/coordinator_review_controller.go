@@ -2,13 +2,14 @@ package controllers
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
 	"coordinator-platform/internal/validation"
 	"coordinator-platform/internal/views"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 type updateMeetLinkRequest struct {
@@ -25,89 +26,80 @@ type evaluateReviewRequest struct {
 }
 
 // ListMyReviews returns all student reviews assigned to the logged-in coordinator.
-func (c *CoordinatorController) ListMyReviews(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
+func (c *CoordinatorController) ListMyReviews(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
 
-	reviews, err := c.Reviews.ListByCoordinator(r.Context(), user.ID)
+	reviews, err := c.Reviews.ListByCoordinator(reqCtx, user.ID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load assigned reviews.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load assigned reviews.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"reviews": reviews})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"reviews": reviews})
 }
 
 // UpdateReviewMeetLink saves the Google Meet link for one review or all of this coordinator's students in the exam.
-func (c *CoordinatorController) UpdateReviewMeetLink(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	reviewID := r.PathValue("id")
+func (c *CoordinatorController) UpdateReviewMeetLink(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	reviewID := ctx.Params("id")
 	if !validation.IsValidUUID(reviewID) {
-		views.Error(w, http.StatusBadRequest, "Invalid review ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid review ID.")
 	}
 
 	var req updateMeetLinkRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	meetLink := validation.SanitizeText(req.MeetLink)
 	if !strings.HasPrefix(meetLink, "https://meet.google.com/") && !strings.HasPrefix(meetLink, "http") {
-		views.Error(w, http.StatusBadRequest, "Please enter a valid Google Meet link (https://meet.google.com/...).")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid Google Meet link (https://meet.google.com/...).")
 	}
 
-	if err := c.Reviews.UpdateMeetLink(r.Context(), reviewID, user.ID, meetLink, req.ApplyToExam); err != nil {
+	if err := c.Reviews.UpdateMeetLink(reqCtx, reviewID, user.ID, meetLink, req.ApplyToExam); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Assigned student review not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Assigned student review not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to save Google Meet link.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to save Google Meet link.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"meet_link": meetLink})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"meet_link": meetLink})
 }
 
 // EvaluateReview records Practical & Theory scores, Pass/Fail result, questions asked, and feedback.
-func (c *CoordinatorController) EvaluateReview(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	reviewID := r.PathValue("id")
+func (c *CoordinatorController) EvaluateReview(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	reviewID := ctx.Params("id")
 	if !validation.IsValidUUID(reviewID) {
-		views.Error(w, http.StatusBadRequest, "Invalid review ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid review ID.")
 	}
 
 	var req evaluateReviewRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	result := strings.ToUpper(validation.SanitizeText(req.Result))
 	if result != "PASS" && result != "FAIL" {
-		views.Error(w, http.StatusBadRequest, "Result must be PASS or FAIL.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Result must be PASS or FAIL.")
 	}
 	if req.TheoryScore < 0 || req.PracticalScore < 0 {
-		views.Error(w, http.StatusBadRequest, "Scores cannot be negative.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Scores cannot be negative.")
 	}
 
 	questions := validation.SanitizeText(req.QuestionsAsked)
 	feedback := validation.SanitizeText(req.Feedback)
 	if questions == "" || feedback == "" {
-		views.Error(w, http.StatusBadRequest, "Please record the questions asked and student feedback.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Please record the questions asked and student feedback.")
 	}
 
-	if err := c.Reviews.Evaluate(r.Context(), reviewID, user.ID, req.TheoryScore, req.PracticalScore, result, questions, feedback); err != nil {
-		views.Error(w, http.StatusNotFound, "Assigned student review not found.")
-		return
+	if err := c.Reviews.Evaluate(reqCtx, reviewID, user.ID, req.TheoryScore, req.PracticalScore, result, questions, feedback); err != nil {
+		return views.Error(ctx, fiber.StatusNotFound, "Assigned student review not found.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]string{
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"status": "COMPLETED",
 		"result": result,
 	})

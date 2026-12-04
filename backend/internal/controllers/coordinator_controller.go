@@ -2,13 +2,14 @@ package controllers
 
 import (
 	"errors"
-	"net/http"
 	"strconv"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
 	"coordinator-platform/internal/validation"
 	"coordinator-platform/internal/views"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 type CoordinatorController struct {
@@ -23,147 +24,136 @@ type updateProfileRequest struct {
 	BatchID string `json:"batch_id"`
 }
 
-func (c *CoordinatorController) Dashboard(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	ctx := r.Context()
+func (c *CoordinatorController) Dashboard(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
 
-	profile, err := c.Users.FetchProfile(ctx, user.ID)
+	profile, err := c.Users.FetchProfile(reqCtx, user.ID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load profile.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load profile.")
 	}
 
-	unreadCount := c.Coordinators.UnreadNotificationCount(ctx, user.ID)
-	activities, err := c.Coordinators.RecentActivities(ctx, user.ID, 10)
+	unreadCount := c.Coordinators.UnreadNotificationCount(reqCtx, user.ID)
+	activities, err := c.Coordinators.RecentActivities(reqCtx, user.ID, 10)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load activities.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load activities.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"profile":              profile,
 		"unread_notifications": unreadCount,
 		"recent_activities":    activities,
 	})
 }
 
-func (c *CoordinatorController) GetProfile(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	profile, err := c.Users.FetchProfile(r.Context(), user.ID)
+func (c *CoordinatorController) GetProfile(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	profile, err := c.Users.FetchProfile(reqCtx, user.ID)
 	if err != nil {
-		views.Error(w, http.StatusNotFound, "Profile not found.")
-		return
+		return views.Error(ctx, fiber.StatusNotFound, "Profile not found.")
 	}
-	views.JSON(w, http.StatusOK, map[string]any{"profile": profile})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"profile": profile})
 }
 
-func (c *CoordinatorController) UpdateProfile(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
+func (c *CoordinatorController) UpdateProfile(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
 
 	var req updateProfileRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	name := validation.SanitizeText(req.Name)
 	batchID := validation.SanitizeText(req.BatchID)
 
 	if len(name) < 2 {
-		views.Error(w, http.StatusBadRequest, "Name must be at least 2 characters.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Name must be at least 2 characters.")
 	}
 	if !validation.IsValidUUID(batchID) {
-		views.Error(w, http.StatusBadRequest, "Valid batch_id is required.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Valid batch_id is required.")
 	}
 
-	ctx := r.Context()
-	if err := c.Coordinators.UpdateProfile(ctx, user.ID, name, batchID); err != nil {
+	if err := c.Coordinators.UpdateProfile(reqCtx, user.ID, name, batchID); err != nil {
 		if errors.Is(err, models.ErrInvalidBatch) {
-			views.Error(w, http.StatusBadRequest, "Selected batch is invalid or inactive.")
-			return
+			return views.Error(ctx, fiber.StatusBadRequest, "Selected batch is invalid or inactive.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to update profile.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to update profile.")
 	}
 
-	profile, err := c.Users.FetchProfile(ctx, user.ID)
+	profile, err := c.Users.FetchProfile(reqCtx, user.ID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to reload profile.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to reload profile.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"profile": profile})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"profile": profile})
 }
 
-func (c *CoordinatorController) ListNotifications(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	list, err := c.Coordinators.ListNotifications(r.Context(), user.ID)
+func (c *CoordinatorController) ListNotifications(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	list, err := c.Coordinators.ListNotifications(reqCtx, user.ID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load notifications.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load notifications.")
 	}
-	views.JSON(w, http.StatusOK, map[string]any{"notifications": list})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"notifications": list})
 }
 
-func (c *CoordinatorController) MarkNotificationRead(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	notifID := r.PathValue("id")
+func (c *CoordinatorController) MarkNotificationRead(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	notifID := ctx.Params("id")
 	if !validation.IsValidUUID(notifID) {
-		views.Error(w, http.StatusBadRequest, "Invalid notification ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid notification ID.")
 	}
 
-	if err := c.Coordinators.MarkNotificationRead(r.Context(), notifID, user.ID); err != nil {
+	if err := c.Coordinators.MarkNotificationRead(reqCtx, notifID, user.ID); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Notification not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Notification not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to update notification.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to update notification.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"ok": true})
 }
 
-func (c *CoordinatorController) ListExamRequests(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	list, err := c.Exams.ListExamRequests(r.Context(), user.ID)
+func (c *CoordinatorController) ListExamRequests(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	list, err := c.Exams.ListExamRequests(reqCtx, user.ID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load exam requests.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load exam requests.")
 	}
-	views.JSON(w, http.StatusOK, map[string]any{"exam_requests": list})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"exam_requests": list})
 }
 
-func (c *CoordinatorController) ExpressExamInterest(w http.ResponseWriter, r *http.Request) {
-	user, _ := auth.UserFromContext(r.Context())
-	examID := r.PathValue("id")
+func (c *CoordinatorController) ExpressExamInterest(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	user, _ := auth.UserFromContext(reqCtx)
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
-	nextSlot, fullyStaffed, err := c.Exams.ExpressInterest(r.Context(), examID, user.ID)
+	nextSlot, fullyStaffed, err := c.Exams.ExpressInterest(reqCtx, examID, user.ID)
 	if err != nil {
 		var holdErr *models.HoldError
 		switch {
 		case errors.As(err, &holdErr):
-			views.Error(w, http.StatusForbidden, "Your account is currently on hold: "+holdErr.Reason)
+			return views.Error(ctx, fiber.StatusForbidden, "Your account is currently on hold: "+holdErr.Reason)
 		case errors.Is(err, models.ErrNotFound):
-			views.Error(w, http.StatusNotFound, "Exam not found.")
+			return views.Error(ctx, fiber.StatusNotFound, "Exam not found.")
 		case errors.Is(err, models.ErrSlotsFilled):
-			views.Error(w, http.StatusConflict, "All slots for this exam have been filled.")
+			return views.Error(ctx, fiber.StatusConflict, "All slots for this exam have been filled.")
 		case errors.Is(err, models.ErrAlreadyApplied):
-			views.Error(w, http.StatusConflict, "You have already marked yourself as interested for this exam.")
+			return views.Error(ctx, fiber.StatusConflict, "You have already marked yourself as interested for this exam.")
 		default:
-			views.Error(w, http.StatusInternalServerError, "Failed to allocate slot.")
+			return views.Error(ctx, fiber.StatusInternalServerError, "Failed to allocate slot.")
 		}
-		return
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"message":       "Slot #" + strconv.Itoa(nextSlot) + " allocated successfully.",
 		"slot_order":    nextSlot,
 		"fully_staffed": fullyStaffed,

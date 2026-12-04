@@ -2,13 +2,13 @@ package controllers
 
 import (
 	"errors"
-	"net/http"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
 	"coordinator-platform/internal/validation"
 	"coordinator-platform/internal/views"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -32,11 +32,10 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-func (c *AuthController) Signup(w http.ResponseWriter, r *http.Request) {
+func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 	var req signupRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	name := validation.SanitizeText(req.Name)
@@ -45,51 +44,41 @@ func (c *AuthController) Signup(w http.ResponseWriter, r *http.Request) {
 	batchID := validation.SanitizeText(req.BatchID)
 
 	if len(name) < 2 {
-		views.Error(w, http.StatusBadRequest, "Full name must be at least 2 characters.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Full name must be at least 2 characters.")
 	}
 	if !validation.IsValidEmail(email) {
-		views.Error(w, http.StatusBadRequest, "Please enter a valid email address.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid email address.")
 	}
 	if !phoneOK {
-		views.Error(w, http.StatusBadRequest, "Phone number must contain 10 to 15 digits.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Phone number must contain 10 to 15 digits.")
 	}
 	if !validation.IsValidUUID(batchID) {
-		views.Error(w, http.StatusBadRequest, "Please select a valid batch.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Please select a valid batch.")
 	}
 	if len(req.Password) < 8 {
-		views.Error(w, http.StatusBadRequest, "Password must be at least 8 characters.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Password must be at least 8 characters.")
 	}
 
-	ctx := r.Context()
+	reqCtx := ctx.UserContext()
 
-	if _, err := c.Batches.GetActiveName(ctx, batchID); err != nil {
+	if _, err := c.Batches.GetActiveName(reqCtx, batchID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			views.Error(w, http.StatusBadRequest, "Selected batch is invalid or inactive.")
-			return
+			return views.Error(ctx, fiber.StatusBadRequest, "Selected batch is invalid or inactive.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to verify batch.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to verify batch.")
 	}
 
-	dupExists, err := c.Users.ExistsByEmailOrPhone(ctx, email, phone)
+	dupExists, err := c.Users.ExistsByEmailOrPhone(reqCtx, email, phone)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to check existing registrations.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to check existing registrations.")
 	}
 	if dupExists {
-		views.Error(w, http.StatusConflict, "An account with this email or phone number already exists.")
-		return
+		return views.Error(ctx, fiber.StatusConflict, "An account with this email or phone number already exists.")
 	}
 
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to process password.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to process password.")
 	}
 
 	appStatus := models.StatusPending
@@ -102,86 +91,77 @@ func (c *AuthController) Signup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID, err := c.Users.CreateCoordinator(
-		ctx, name, email, phone, batchID, hash, req.IsExistingCoordinator, appStatus, notifTitle, notifMsg,
+		reqCtx, name, email, phone, batchID, hash, req.IsExistingCoordinator, appStatus, notifTitle, notifMsg,
 	)
 	if err != nil {
-		views.Error(w, http.StatusConflict, "Could not create user (email or phone may already exist).")
-		return
+		return views.Error(ctx, fiber.StatusConflict, "Could not create user (email or phone may already exist).")
 	}
 
 	token, err := auth.GenerateToken(userID, models.RoleCoordinator, c.JWTSecret)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to generate session token.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to generate session token.")
 	}
 
-	profile, err := c.Users.FetchProfile(ctx, userID)
+	profile, err := c.Users.FetchProfile(reqCtx, userID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load user profile.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load user profile.")
 	}
 
-	views.JSON(w, http.StatusCreated, map[string]any{
+	return views.JSON(ctx, fiber.StatusCreated, fiber.Map{
 		"token": token,
 		"user":  profile,
 	})
 }
 
-func (c *AuthController) Login(w http.ResponseWriter, r *http.Request) {
+func (c *AuthController) Login(ctx *fiber.Ctx) error {
 	var req loginRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	email := validation.NormalizeEmail(req.Email)
 	if !validation.IsValidEmail(email) || req.Password == "" {
-		views.Error(w, http.StatusBadRequest, "Valid email and password are required.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Valid email and password are required.")
 	}
 
-	userID, role, passwordHash, err := c.Users.FindAuthByEmail(r.Context(), email)
+	reqCtx := ctx.UserContext()
+	userID, role, passwordHash, err := c.Users.FindAuthByEmail(reqCtx, email)
 	if err != nil || !auth.CheckPassword(req.Password, passwordHash) {
-		views.Error(w, http.StatusUnauthorized, "Invalid email or password.")
-		return
+		return views.Error(ctx, fiber.StatusUnauthorized, "Invalid email or password.")
 	}
 
 	token, err := auth.GenerateToken(userID, role, c.JWTSecret)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to generate session token.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to generate session token.")
 	}
 
-	profile, err := c.Users.FetchProfile(r.Context(), userID)
+	profile, err := c.Users.FetchProfile(reqCtx, userID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load profile.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load profile.")
 	}
 
-	c.Users.LogActivity(r.Context(), userID, "LOGIN", "Signed into platform")
+	c.Users.LogActivity(reqCtx, userID, "LOGIN", "Signed into platform")
 
-	views.JSON(w, http.StatusOK, map[string]any{
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"token": token,
 		"user":  profile,
 	})
 }
 
-func (c *AuthController) Logout(w http.ResponseWriter, r *http.Request) {
-	views.JSON(w, http.StatusOK, map[string]string{"message": "Logged out successfully."})
+func (c *AuthController) Logout(ctx *fiber.Ctx) error {
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"message": "Logged out successfully."})
 }
 
-func (c *AuthController) Me(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+func (c *AuthController) Me(ctx *fiber.Ctx) error {
+	user, ok := auth.UserFromContext(ctx.UserContext())
 	if !ok {
-		views.Error(w, http.StatusUnauthorized, "Unauthorized.")
-		return
+		return views.Error(ctx, fiber.StatusUnauthorized, "Unauthorized.")
 	}
 
-	profile, err := c.Users.FetchProfile(r.Context(), user.ID)
+	profile, err := c.Users.FetchProfile(ctx.UserContext(), user.ID)
 	if err != nil {
-		views.Error(w, http.StatusNotFound, "User not found.")
-		return
+		return views.Error(ctx, fiber.StatusNotFound, "User not found.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"user": profile})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"user": profile})
 }

@@ -2,7 +2,6 @@ package controllers
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
@@ -10,6 +9,8 @@ import (
 	"coordinator-platform/internal/models"
 	"coordinator-platform/internal/validation"
 	"coordinator-platform/internal/views"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 type createExamRequest struct {
@@ -32,22 +33,21 @@ type updateExamStatusRequest struct {
 	Status string `json:"status"`
 }
 
-func (c *AdminController) ListExams(w http.ResponseWriter, r *http.Request) {
-	exams, err := c.Exams.ListAll(r.Context())
+func (c *AdminController) ListExams(ctx *fiber.Ctx) error {
+	exams, err := c.Exams.ListAll(ctx.UserContext())
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load exams.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load exams.")
 	}
-	views.JSON(w, http.StatusOK, map[string]any{"exams": exams})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"exams": exams})
 }
 
-func (c *AdminController) CreateExam(w http.ResponseWriter, r *http.Request) {
-	adminUser, _ := auth.UserFromContext(r.Context())
+func (c *AdminController) CreateExam(ctx *fiber.Ctx) error {
+	reqCtx := ctx.UserContext()
+	adminUser, _ := auth.UserFromContext(reqCtx)
 
 	var req createExamRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	batchName := strings.ToUpper(validation.SanitizeText(req.BatchName))
@@ -59,172 +59,151 @@ func (c *AdminController) CreateExam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if batchName == "" {
-		views.Error(w, http.StatusBadRequest, "Batch code is required (e.g., FP138).")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Batch code is required (e.g., FP138).")
 	}
 	if !map[string]bool{"Main": true, "Mock": true, "Reattempt": true}[examType] {
-		views.Error(w, http.StatusBadRequest, "Exam type must be Main, Mock, or Reattempt.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Exam type must be Main, Mock, or Reattempt.")
 	}
 	parsedDate, err := time.Parse("2006-01-02", rawDate)
 	if err != nil {
-		views.Error(w, http.StatusBadRequest, "Exam date must be YYYY-MM-DD.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Exam date must be YYYY-MM-DD.")
 	}
 
 	formattedDate := parsedDate.Format("02-01-2006")
 	sheetName := batchName + " - Foundation " + examType + " (" + formattedDate + ")"
 
-	ex, err := c.Exams.Create(r.Context(), batchName, examType, rawDate, sheetName, targetCount, adminUser.ID)
+	ex, err := c.Exams.Create(reqCtx, batchName, examType, rawDate, sheetName, targetCount, adminUser.ID)
 	if err != nil {
-		views.Error(w, http.StatusConflict, "An exam named \""+sheetName+"\" already exists.")
-		return
+		return views.Error(ctx, fiber.StatusConflict, "An exam named \""+sheetName+"\" already exists.")
 	}
 
-	views.JSON(w, http.StatusCreated, map[string]any{"exam": ex})
+	return views.JSON(ctx, fiber.StatusCreated, fiber.Map{"exam": ex})
 }
 
-func (c *AdminController) PublishExam(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) PublishExam(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
-	if err := c.Exams.Publish(r.Context(), examID); err != nil {
+	if err := c.Exams.Publish(ctx.UserContext(), examID); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusBadRequest, "Exam not found or already published.")
-			return
+			return views.Error(ctx, fiber.StatusBadRequest, "Exam not found or already published.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to publish exam.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to publish exam.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]string{"status": "PUBLISHED"})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"status": "PUBLISHED"})
 }
 
-func (c *AdminController) ListExamCoordinators(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) ListExamCoordinators(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
-	list, err := c.Exams.ListCoordinators(r.Context(), examID)
+	list, err := c.Exams.ListCoordinators(ctx.UserContext(), examID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load exam coordinators.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load exam coordinators.")
 	}
-	views.JSON(w, http.StatusOK, map[string]any{"coordinators": list})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"coordinators": list})
 }
 
-func (c *AdminController) ToggleExamCoordinator(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) ToggleExamCoordinator(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
 	var req toggleExamCoordRequest
-	if err := views.DecodeJSON(r, &req); err != nil || !validation.IsValidUUID(req.UserID) {
-		views.Error(w, http.StatusBadRequest, "Valid user_id is required.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil || !validation.IsValidUUID(req.UserID) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Valid user_id is required.")
 	}
 
-	if err := c.Exams.ToggleCoordinator(r.Context(), examID, req.UserID, req.Selected); err != nil {
+	if err := c.Exams.ToggleCoordinator(ctx.UserContext(), examID, req.UserID, req.Selected); err != nil {
 		var holdErr *models.HoldError
 		switch {
 		case errors.Is(err, models.ErrNotApproved):
-			views.Error(w, http.StatusBadRequest, "Only approved coordinators can be selected.")
+			return views.Error(ctx, fiber.StatusBadRequest, "Only approved coordinators can be selected.")
 		case errors.As(err, &holdErr):
-			views.Error(w, http.StatusBadRequest, "Coordinator is on hold: "+holdErr.Reason)
+			return views.Error(ctx, fiber.StatusBadRequest, "Coordinator is on hold: "+holdErr.Reason)
 		case errors.Is(err, models.ErrAlreadyGranted):
-			views.Error(w, http.StatusBadRequest, "Access has already been granted to this coordinator.")
+			return views.Error(ctx, fiber.StatusBadRequest, "Access has already been granted to this coordinator.")
 		default:
-			views.Error(w, http.StatusInternalServerError, "Failed to update coordinator selection.")
+			return views.Error(ctx, fiber.StatusInternalServerError, "Failed to update coordinator selection.")
 		}
-		return
 	}
 
-	views.JSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"ok": true})
 }
 
-func (c *AdminController) ShareExamSheet(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) ShareExamSheet(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
 	var req shareExamRequest
-	_ = views.DecodeJSON(r, &req)
+	_ = views.DecodeJSON(ctx, &req)
 	sheetURL := validation.SanitizeText(req.SpreadsheetURL)
 
-	finalURL, grantedCount, err := c.Exams.ShareSheet(r.Context(), examID, sheetURL)
+	finalURL, grantedCount, err := c.Exams.ShareSheet(ctx.UserContext(), examID, sheetURL)
 	if err != nil {
 		var bridgeErr *models.BridgeError
 		switch {
 		case errors.Is(err, models.ErrNotFound):
-			views.Error(w, http.StatusNotFound, "Exam not found.")
+			return views.Error(ctx, fiber.StatusNotFound, "Exam not found.")
 		case errors.As(err, &bridgeErr):
-			views.Error(w, http.StatusBadGateway, "Google Drive provisioning failed: "+bridgeErr.Message)
+			return views.Error(ctx, fiber.StatusBadGateway, "Google Drive provisioning failed: "+bridgeErr.Message)
 		case errors.Is(err, models.ErrSheetURLRequired):
-			views.Error(w, http.StatusBadRequest, "Set APPS_SCRIPT_WEBHOOK_URL in backend/.env (or paste a Google Sheet URL) to auto-create the batch folder and spreadsheet.")
+			return views.Error(ctx, fiber.StatusBadRequest, "Set APPS_SCRIPT_WEBHOOK_URL in backend/.env (or paste a Google Sheet URL) to auto-create the batch folder and spreadsheet.")
 		default:
-			views.Error(w, http.StatusInternalServerError, "Failed to finalize sharing.")
+			return views.Error(ctx, fiber.StatusInternalServerError, "Failed to finalize sharing.")
 		}
-		return
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{
 		"status":          "SHARED",
 		"spreadsheet_url": finalURL,
 		"granted_count":   grantedCount,
 	})
 }
 
-func (c *AdminController) UpdateExamStatus(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) UpdateExamStatus(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
 	var req updateExamStatusRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	status := strings.ToUpper(validation.SanitizeText(req.Status))
 	if !map[string]bool{"OPEN": true, "PUBLISHED": true, "READY_FOR_APPROVAL": true, "FULLY_STAFFED": true, "SHARED": true, "COMPLETED": true}[status] {
-		views.Error(w, http.StatusBadRequest, "Invalid exam status.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam status.")
 	}
 
-	if err := c.Exams.UpdateStatus(r.Context(), examID, status); err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to update exam status.")
-		return
+	if err := c.Exams.UpdateStatus(ctx.UserContext(), examID, status); err != nil {
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to update exam status.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]string{"status": status})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"status": status})
 }
 
-func (c *AdminController) DeleteExam(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) DeleteExam(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
-	if err := c.Exams.Delete(r.Context(), examID); err != nil {
+	if err := c.Exams.Delete(ctx.UserContext(), examID); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
-			views.Error(w, http.StatusNotFound, "Exam not found.")
-			return
+			return views.Error(ctx, fiber.StatusNotFound, "Exam not found.")
 		}
-		views.Error(w, http.StatusInternalServerError, "Failed to delete exam.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to delete exam.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]string{"deleted": examID})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"deleted": examID})
 }

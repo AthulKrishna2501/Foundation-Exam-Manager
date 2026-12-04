@@ -2,12 +2,13 @@ package controllers
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 
 	"coordinator-platform/internal/models"
 	"coordinator-platform/internal/validation"
 	"coordinator-platform/internal/views"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 type assignStudentsRequest struct {
@@ -15,17 +16,15 @@ type assignStudentsRequest struct {
 }
 
 // AutoAssignStudents evenly distributes students round-robin across all assigned coordinators for an exam.
-func (c *AdminController) AutoAssignStudents(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) AutoAssignStudents(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
 	var req assignStudentsRequest
-	if err := views.DecodeJSON(r, &req); err != nil {
-		views.Error(w, http.StatusBadRequest, "Invalid request payload.")
-		return
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
 	cleanStudents := make([]string, 0, len(req.Students))
@@ -39,42 +38,38 @@ func (c *AdminController) AutoAssignStudents(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	if len(cleanStudents) == 0 {
-		views.Error(w, http.StatusBadRequest, "Please provide at least one student name.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Please provide at least one student name.")
 	}
 
-	inserted, coordCount, err := c.Reviews.AutoAssign(r.Context(), examID, cleanStudents)
+	inserted, coordCount, err := c.Reviews.AutoAssign(ctx.UserContext(), examID, cleanStudents)
 	if err != nil {
 		switch {
 		case errors.Is(err, models.ErrNotFound):
-			views.Error(w, http.StatusNotFound, "Exam not found.")
+			return views.Error(ctx, fiber.StatusNotFound, "Exam not found.")
 		case errors.Is(err, models.ErrNoCoordinators):
-			views.Error(w, http.StatusBadRequest, "No coordinators are assigned to this exam yet.")
+			return views.Error(ctx, fiber.StatusBadRequest, "No coordinators are assigned to this exam yet.")
 		default:
-			views.Error(w, http.StatusInternalServerError, "Failed to assign students.")
+			return views.Error(ctx, fiber.StatusInternalServerError, "Failed to assign students.")
 		}
-		return
 	}
 
-	views.JSON(w, http.StatusCreated, map[string]any{
+	return views.JSON(ctx, fiber.StatusCreated, fiber.Map{
 		"assigned_count": inserted,
 		"coordinators":   coordCount,
 	})
 }
 
 // ListExamReviews returns all student reviews, Meet links, scores, and feedback for an exam.
-func (c *AdminController) ListExamReviews(w http.ResponseWriter, r *http.Request) {
-	examID := r.PathValue("id")
+func (c *AdminController) ListExamReviews(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
 	if !validation.IsValidUUID(examID) {
-		views.Error(w, http.StatusBadRequest, "Invalid exam ID.")
-		return
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam ID.")
 	}
 
-	reviews, err := c.Reviews.ListByExam(r.Context(), examID)
+	reviews, err := c.Reviews.ListByExam(ctx.UserContext(), examID)
 	if err != nil {
-		views.Error(w, http.StatusInternalServerError, "Failed to load student reviews.")
-		return
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load student reviews.")
 	}
 
-	views.JSON(w, http.StatusOK, map[string]any{"reviews": reviews})
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"reviews": reviews})
 }
