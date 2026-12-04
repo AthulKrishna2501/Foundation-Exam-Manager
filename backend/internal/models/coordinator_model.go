@@ -138,6 +138,7 @@ func (m *CoordinatorModel) AdminOverview(ctx context.Context) (AdminOverview, er
 			COUNT(*) FILTER (WHERE status IN ('OPEN', 'PUBLISHED', 'READY_FOR_APPROVAL', 'FULLY_STAFFED')) AS active_exams,
 			COUNT(*) FILTER (WHERE status IN ('SHARED', 'COMPLETED')) AS shared_exams
 		FROM exams
+		WHERE deleted_at IS NULL
 	`).Scan(&ov.TotalExams, &ov.ActiveExams, &ov.SharedExams)
 
 	return ov, nil

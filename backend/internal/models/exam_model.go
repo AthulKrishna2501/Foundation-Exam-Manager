@@ -40,7 +40,7 @@ func (m *ExamModel) ListExamRequests(ctx context.Context, userID string) ([]Coor
 		FROM exams e
 		LEFT JOIN exam_coordinators ec_all ON ec_all.exam_id = e.id
 		LEFT JOIN exam_coordinators ec_me ON ec_me.exam_id = e.id AND ec_me.user_id = $1
-		WHERE e.status IN ('OPEN', 'PUBLISHED', 'FULLY_STAFFED', 'SHARED')
+		WHERE e.deleted_at IS NULL AND e.status IN ('OPEN', 'PUBLISHED', 'FULLY_STAFFED', 'SHARED')
 		GROUP BY e.id, ec_me.rsvp_status, ec_me.slot_order
 		ORDER BY e.created_at DESC
 	`, userID)
@@ -84,7 +84,7 @@ func (m *ExamModel) ExpressInterest(ctx context.Context, examID, userID string) 
 	err = tx.QueryRow(ctx, `
 		SELECT sheet_name, status, target_count
 		FROM exams
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 		FOR UPDATE
 	`, examID).Scan(&sheetName, &status, &targetCount)
 	if err != nil {
@@ -176,6 +176,7 @@ func (m *ExamModel) ListAll(ctx context.Context) ([]Exam, error) {
 			e.spreadsheet_url, e.status, e.created_at
 		FROM exams e
 		LEFT JOIN exam_coordinators ec ON ec.exam_id = e.id
+		WHERE e.deleted_at IS NULL
 		GROUP BY e.id
 		ORDER BY e.created_at DESC
 	`)
@@ -239,7 +240,7 @@ func (m *ExamModel) Create(ctx context.Context, batchName, examType, rawDate, sh
 func (m *ExamModel) Publish(ctx context.Context, examID string) error {
 	tag, err := m.Pool.Exec(ctx, `
 		UPDATE exams SET status = 'PUBLISHED', updated_at = NOW()
-		WHERE id = $1 AND status = 'OPEN'
+		WHERE id = $1 AND status = 'OPEN' AND deleted_at IS NULL
 	`, examID)
 	if err != nil {
 		return err
@@ -335,7 +336,7 @@ func (m *ExamModel) ShareSheet(ctx context.Context, examID, sheetURL string) (fi
 
 	var batchName, examType, sheetName, existingURL string
 	err = tx.QueryRow(ctx, `
-		SELECT batch_name, exam_type, sheet_name, spreadsheet_url FROM exams WHERE id = $1
+		SELECT batch_name, exam_type, sheet_name, spreadsheet_url FROM exams WHERE id = $1 AND deleted_at IS NULL
 	`, examID).Scan(&batchName, &examType, &sheetName, &existingURL)
 	if err != nil {
 		return "", 0, ErrNotFound
@@ -417,12 +418,12 @@ func (m *ExamModel) ShareSheet(ctx context.Context, examID, sheetURL string) (fi
 }
 
 func (m *ExamModel) UpdateStatus(ctx context.Context, examID, status string) error {
-	_, err := m.Pool.Exec(ctx, `UPDATE exams SET status = $1, updated_at = NOW() WHERE id = $2`, status, examID)
+	_, err := m.Pool.Exec(ctx, `UPDATE exams SET status = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL`, status, examID)
 	return err
 }
 
 func (m *ExamModel) Delete(ctx context.Context, examID string) error {
-	tag, err := m.Pool.Exec(ctx, `DELETE FROM exams WHERE id = $1`, examID)
+	tag, err := m.Pool.Exec(ctx, `UPDATE exams SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`, examID)
 	if err != nil {
 		return err
 	}

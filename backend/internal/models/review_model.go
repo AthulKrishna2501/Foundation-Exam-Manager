@@ -13,7 +13,7 @@ type ReviewModel struct {
 
 func (m *ReviewModel) AutoAssign(ctx context.Context, examID string, cleanStudents []string) (inserted int, coordCount int, err error) {
 	var sheetName, batchName string
-	err = m.Pool.QueryRow(ctx, `SELECT sheet_name, batch_name FROM exams WHERE id = $1`, examID).Scan(&sheetName, &batchName)
+	err = m.Pool.QueryRow(ctx, `SELECT sheet_name, batch_name FROM exams WHERE id = $1 AND deleted_at IS NULL`, examID).Scan(&sheetName, &batchName)
 	if err != nil {
 		return 0, 0, ErrNotFound
 	}
@@ -90,7 +90,7 @@ func (m *ReviewModel) ListByExam(ctx context.Context, examID string) ([]StudentR
 		FROM student_reviews sr
 		JOIN exams e ON e.id = sr.exam_id
 		JOIN users u ON u.id = sr.coordinator_id
-		WHERE sr.exam_id = $1
+		WHERE sr.exam_id = $1 AND e.deleted_at IS NULL
 		ORDER BY u.name ASC, sr.student_name ASC
 	`, examID)
 	if err != nil {
@@ -126,7 +126,7 @@ func (m *ReviewModel) ListByCoordinator(ctx context.Context, coordID string) ([]
 		FROM student_reviews sr
 		JOIN exams e ON e.id = sr.exam_id
 		JOIN users u ON u.id = sr.coordinator_id
-		WHERE sr.coordinator_id = $1
+		WHERE sr.coordinator_id = $1 AND e.deleted_at IS NULL
 		ORDER BY e.exam_date DESC, sr.status ASC, sr.student_name ASC
 	`, coordID)
 	if err != nil {
