@@ -401,7 +401,17 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
             </div>
 
             {/* Available Exam Slot Requests */}
-            {examRequests.length > 0 && (
+            {(() => {
+              const availableExamRequests = examRequests.filter(
+                (req) =>
+                  req.my_status !== 'INTERESTED' &&
+                  req.my_status !== 'SELECTED' &&
+                  req.status !== 'FULLY_STAFFED' &&
+                  req.status !== 'SHARED' &&
+                  req.filled_count < req.target_count
+              );
+              if (availableExamRequests.length === 0) return null;
+              return (
               <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
                 <div className="mb-4">
                   <h2 className="font-display text-base font-bold text-white">Available Exam Slots</h2>
@@ -410,7 +420,7 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                   </p>
                 </div>
                 <div className="space-y-3">
-                  {examRequests.map((req) => {
+                  {availableExamRequests.map((req) => {
                     const isAllocated = req.my_status === 'INTERESTED' || req.my_status === 'SELECTED';
                     const isClosed =
                       req.status === 'FULLY_STAFFED' ||
@@ -455,7 +465,8 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Recent Assigned Reviews */}
             <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
