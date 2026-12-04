@@ -88,6 +88,7 @@ func Register(app *fiber.App, pool *pgxpool.Pool, cfg config.Config) {
 	admin.Get("/batches", adminC.ListBatches)
 	admin.Post("/batches", adminC.CreateBatch)
 	admin.Get("/exams", adminC.ListExams)
+	admin.Get("/live-exams", adminC.LiveExams)
 	admin.Post("/exams", adminC.CreateExam)
 	admin.Post("/exams/:id/publish", adminC.PublishExam)
 	admin.Get("/exams/:id/coordinators", adminC.ListExamCoordinators)

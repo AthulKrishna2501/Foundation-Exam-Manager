@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
-import { AdminOverview, Batch, CoordinatorSummary, Exam, ExamCoordinator, QuestionSet, StudentReview, UserProfile } from '../types';
+import { AdminOverview, Batch, CoordinatorSummary, Exam, ExamCoordinator, LiveExamProgress, QuestionSet, StudentReview, UserProfile } from '../types';
 
 interface Props {
   user: UserProfile;
@@ -64,6 +64,7 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [examCoordsPage, setExamCoordsPage] = useState(1);
   const [examReviewsPage, setExamReviewsPage] = useState(1);
   const [examReviews, setExamReviews] = useState<StudentReview[]>([]);
+  const [liveExams, setLiveExams] = useState<LiveExamProgress[]>([]);
   const [studentNamesInput, setStudentNamesInput] = useState('');
   const [assigningStudents, setAssigningStudents] = useState(false);
   const [reviewDetailTarget, setReviewDetailTarget] = useState<StudentReview | null>(null);
@@ -89,15 +90,17 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
 
   async function loadAll(nextFilter = filter, nextSearch = debouncedSearch) {
     try {
-      const [ov, coordRes, examRes] = await Promise.all([
+      const [ov, coordRes, examRes, liveRes] = await Promise.all([
         apiRequest<AdminOverview>('/admin/overview'),
         apiRequest<{ coordinators: CoordinatorSummary[] }>(
           `/admin/coordinators?status=${encodeURIComponent(nextFilter)}&search=${encodeURIComponent(nextSearch)}`
         ),
         apiRequest<{ exams: Exam[] }>('/admin/exams'),
+        apiRequest<{ live_exams: LiveExamProgress[] }>('/admin/live-exams'),
       ]);
       setOverview(ov);
       setCoordinators(coordRes.coordinators || []);
+      setLiveExams(liveRes.live_exams || []);
       const loadedExams = examRes.exams || [];
       setExams(loadedExams);
       if (!activeExamId && loadedExams.length > 0) {
@@ -901,6 +904,151 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                 ))}
                 {exams.length === 0 && <div className="text-sm text-slate-500 py-4">No exams created yet.</div>}
               </div>
+            </div>
+
+            {/* Live & Active Exams Progress */}
+            <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base font-bold text-white">
+                    Exams Happening Now &amp; Coordinator Progress
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Live overview of active exams, assigned question sets, Meet link readiness, and student review completion.
+                  </p>
+                </div>
+                <span className="text-xs text-slate-400">
+                  Active Exams: <strong className="text-white">{liveExams.length}</strong>
+                </span>
+              </div>
+
+              {liveExams.length === 0 ? (
+                <div className="py-6 text-center text-sm text-slate-500">
+                  No active or ongoing exams right now.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {liveExams.map((le) => {
+                    const pct =
+                      le.total_students > 0
+                        ? Math.round((le.completed_students / le.total_students) * 100)
+                        : 0;
+                    return (
+                      <div
+                        key={le.exam_id}
+                        className="rounded-xl bg-[#121622] border border-slate-800 p-4 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-sm font-bold text-white">{le.sheet_name}</h3>
+                              {le.is_today && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                  HAPPENING NOW
+                                </span>
+                              )}
+                              {le.status !== 'FULLY_STAFFED' && examBadge(le.status as Exam['status'])}
+                            </div>
+                            <div className="text-xs text-slate-400 mt-1 flex flex-wrap gap-3">
+                              <span>
+                                Coordinators: <strong className="text-slate-200">{le.total_coordinators}</strong>
+                              </span>
+                              <span>
+                                Students:{' '}
+                                <strong className="text-emerald-400">{le.completed_students}</strong> completed &bull;{' '}
+                                <strong className="text-amber-300">{le.pending_students}</strong> pending /{' '}
+                                <strong className="text-slate-200">{le.total_students}</strong> total
+                              </span>
+                              <span>
+                                Meet Links: <strong className="text-indigo-300">{le.meet_ready_students}</strong> /{' '}
+                                {le.total_students}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveExamId(le.exam_id);
+                              setTab('exams');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-xs font-semibold"
+                          >
+                            Manage Exam &rarr;
+                          </button>
+                        </div>
+
+                        {le.total_students > 0 && (
+                          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-emerald-500 transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        )}
+
+                        {le.coordinators.length > 0 && (
+                          <div className="overflow-x-auto border border-slate-800/80 rounded-lg">
+                            <table className="w-full text-left border-collapse">
+                              <thead>
+                                <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 bg-[#0d1017]">
+                                  <th className="py-2 px-3">Coordinator</th>
+                                  <th className="py-2 px-3">Question Set</th>
+                                  <th className="py-2 px-3">Meet Link</th>
+                                  <th className="py-2 px-3 text-right">Assigned</th>
+                                  <th className="py-2 px-3 text-right">Completed</th>
+                                  <th className="py-2 px-3 text-right">Pending</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-800/70 text-xs">
+                                {le.coordinators.map((cp) => (
+                                  <tr key={cp.coordinator_id} className="hover:bg-white/[0.02]">
+                                    <td className="py-2 px-3">
+                                      <div className="font-medium text-white">{cp.coordinator_name}</div>
+                                      <div className="text-[11px] text-slate-500">{cp.coordinator_email}</div>
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {cp.question_set_name ? (
+                                        <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold">
+                                          {cp.question_set_name}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-500">Not assigned</span>
+                                      )}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      {cp.meet_link ? (
+                                        <a
+                                          href={cp.meet_link}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-emerald-400 hover:underline font-medium"
+                                        >
+                                          Ready &#8599;
+                                        </a>
+                                      ) : (
+                                        <span className="text-amber-400">Pending</span>
+                                      )}
+                                    </td>
+                                    <td className="py-2 px-3 text-right text-slate-200 font-semibold">
+                                      {cp.assigned_students}
+                                    </td>
+                                    <td className="py-2 px-3 text-right text-emerald-400 font-semibold">
+                                      {cp.completed_students}
+                                    </td>
+                                    <td className="py-2 px-3 text-right text-amber-300 font-semibold">
+                                      {cp.pending_students}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -161,3 +161,30 @@ type CoordinatorQuestionSet struct {
 	QuestionSetName string   `json:"question_set_name"`
 	Questions       []string `json:"questions"`
 }
+
+type LiveExamCoordinatorProgress struct {
+	CoordinatorID     string `json:"coordinator_id"`
+	CoordinatorName   string `json:"coordinator_name"`
+	CoordinatorEmail  string `json:"coordinator_email"`
+	QuestionSetName   string `json:"question_set_name"`
+	MeetLink          string `json:"meet_link"`
+	AssignedStudents  int    `json:"assigned_students"`
+	CompletedStudents int    `json:"completed_students"`
+	PendingStudents   int    `json:"pending_students"`
+}
+
+type LiveExamProgress struct {
+	ExamID            string                        `json:"exam_id"`
+	SheetName         string                        `json:"sheet_name"`
+	BatchName         string                        `json:"batch_name"`
+	ExamType          string                        `json:"exam_type"`
+	ExamDate          string                        `json:"exam_date"`
+	Status            string                        `json:"status"`
+	IsToday           bool                          `json:"is_today"`
+	TotalCoordinators int                           `json:"total_coordinators"`
+	TotalStudents     int                           `json:"total_students"`
+	CompletedStudents int                           `json:"completed_students"`
+	PendingStudents   int                           `json:"pending_students"`
+	MeetReadyStudents int                           `json:"meet_ready_students"`
+	Coordinators      []LiveExamCoordinatorProgress `json:"coordinators"`
+}

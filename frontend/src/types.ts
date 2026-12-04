@@ -151,3 +151,30 @@ export interface CoordinatorQuestionSet {
   question_set_name: string;
   questions: string[];
 }
+
+export interface LiveExamCoordinatorProgress {
+  coordinator_id: string;
+  coordinator_name: string;
+  coordinator_email: string;
+  question_set_name: string;
+  meet_link: string;
+  assigned_students: number;
+  completed_students: number;
+  pending_students: number;
+}
+
+export interface LiveExamProgress {
+  exam_id: string;
+  sheet_name: string;
+  batch_name: string;
+  exam_type: string;
+  exam_date: string;
+  status: string;
+  is_today: boolean;
+  total_coordinators: number;
+  total_students: number;
+  completed_students: number;
+  pending_students: number;
+  meet_ready_students: number;
+  coordinators: LiveExamCoordinatorProgress[];
+}

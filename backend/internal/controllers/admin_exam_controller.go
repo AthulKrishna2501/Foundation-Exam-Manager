@@ -218,3 +218,11 @@ func (c *AdminController) DeleteExam(ctx *fiber.Ctx) error {
 
 	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"deleted": examID})
 }
+
+func (c *AdminController) LiveExams(ctx *fiber.Ctx) error {
+	list, err := c.Exams.ListLiveProgress(ctx.UserContext())
+	if err != nil {
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to load live exam progress.")
+	}
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"live_exams": list})
+}

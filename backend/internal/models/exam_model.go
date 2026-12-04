@@ -436,6 +436,91 @@ func (m *ExamModel) Delete(ctx context.Context, examID string) error {
 	return nil
 }
 
+func (m *ExamModel) ListLiveProgress(ctx context.Context) ([]LiveExamProgress, error) {
+	examRows, err := m.Pool.Query(ctx, `
+		SELECT
+			e.id, e.sheet_name, e.batch_name, e.exam_type, TO_CHAR(e.exam_date, 'YYYY-MM-DD'),
+			e.status, (e.exam_date = CURRENT_DATE) AS is_today,
+			(SELECT COUNT(*) FROM exam_coordinators ec WHERE ec.exam_id = e.id AND ec.rsvp_status IN ('SELECTED', 'INTERESTED')) AS total_coords,
+			(SELECT COUNT(*) FROM student_reviews sr WHERE sr.exam_id = e.id) AS total_students,
+			(SELECT COUNT(*) FROM student_reviews sr WHERE sr.exam_id = e.id AND sr.status = 'COMPLETED') AS completed_students,
+			(SELECT COUNT(*) FROM student_reviews sr WHERE sr.exam_id = e.id AND sr.status = 'PENDING') AS pending_students,
+			(SELECT COUNT(*) FROM student_reviews sr WHERE sr.exam_id = e.id AND sr.meet_link <> '') AS meet_ready_students
+		FROM exams e
+		WHERE e.deleted_at IS NULL AND e.status <> 'COMPLETED'
+		ORDER BY (e.exam_date = CURRENT_DATE) DESC, e.exam_date ASC, e.created_at DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+
+	exams := make([]LiveExamProgress, 0)
+	examIndex := make(map[string]int)
+	for examRows.Next() {
+		var item LiveExamProgress
+		if err := examRows.Scan(
+			&item.ExamID, &item.SheetName, &item.BatchName, &item.ExamType, &item.ExamDate,
+			&item.Status, &item.IsToday,
+			&item.TotalCoordinators, &item.TotalStudents, &item.CompletedStudents, &item.PendingStudents, &item.MeetReadyStudents,
+		); err != nil {
+			examRows.Close()
+			return nil, err
+		}
+		item.Coordinators = make([]LiveExamCoordinatorProgress, 0)
+		examIndex[item.ExamID] = len(exams)
+		exams = append(exams, item)
+	}
+	examRows.Close()
+
+	if len(exams) == 0 {
+		return exams, nil
+	}
+
+	coordRows, err := m.Pool.Query(ctx, `
+		SELECT
+			ec.exam_id,
+			u.id,
+			u.name,
+			u.email,
+			COALESCE(qs.name, '') AS question_set_name,
+			COALESCE(MAX(NULLIF(sr.meet_link, '')), '') AS meet_link,
+			COUNT(sr.id) AS assigned_students,
+			COUNT(sr.id) FILTER (WHERE sr.status = 'COMPLETED') AS completed_students,
+			COUNT(sr.id) FILTER (WHERE sr.status = 'PENDING') AS pending_students
+		FROM exam_coordinators ec
+		JOIN exams e ON e.id = ec.exam_id
+		JOIN users u ON u.id = ec.user_id
+		LEFT JOIN question_sets qs ON qs.id = ec.question_set_id
+		LEFT JOIN student_reviews sr ON sr.exam_id = ec.exam_id AND sr.coordinator_id = ec.user_id
+		WHERE e.deleted_at IS NULL
+			AND e.status <> 'COMPLETED'
+			AND ec.rsvp_status IN ('SELECTED', 'INTERESTED')
+		GROUP BY ec.exam_id, u.id, u.name, u.email, qs.name, ec.slot_order, ec.created_at
+		ORDER BY CASE WHEN ec.slot_order > 0 THEN ec.slot_order ELSE 999999 END ASC, ec.created_at ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer coordRows.Close()
+
+	for coordRows.Next() {
+		var examID string
+		var cp LiveExamCoordinatorProgress
+		if err := coordRows.Scan(
+			&examID, &cp.CoordinatorID, &cp.CoordinatorName, &cp.CoordinatorEmail,
+			&cp.QuestionSetName, &cp.MeetLink,
+			&cp.AssignedStudents, &cp.CompletedStudents, &cp.PendingStudents,
+		); err != nil {
+			return nil, err
+		}
+		if idx, ok := examIndex[examID]; ok {
+			exams[idx].Coordinators = append(exams[idx].Coordinators, cp)
+		}
+	}
+
+	return exams, nil
+}
+
 func callAppsScriptBridge(webhookURL, secret, batchName, examType, sheetName, existingURL string, coordinators any) (string, error) {
 	payload := map[string]any{
 		"action":          "PROVISION_EXAM",
