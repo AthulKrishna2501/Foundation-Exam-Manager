@@ -10,14 +10,16 @@ import (
 type Claims struct {
 	UserID string `json:"user_id"`
 	Role   string `json:"role"`
+	Email  string `json:"email"`
 	jwt.RegisteredClaims
 }
 
 // GenerateToken creates a signed HS256 JWT valid for 24 hours.
-func GenerateToken(userID, role, secret string) (string, error) {
+func GenerateToken(userID, role, email, secret string) (string, error) {
 	claims := Claims{
 		UserID: userID,
 		Role:   role,
+		Email:  email,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

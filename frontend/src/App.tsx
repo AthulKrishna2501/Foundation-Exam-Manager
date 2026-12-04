@@ -42,8 +42,12 @@ export function App() {
         const me = await apiRequest<{ user: UserProfile }>('/auth/me');
         routeUser(me.user);
         return;
-      } catch {
+      } catch (err: any) {
         localStorage.removeItem('scmp_token');
+        setUser(null);
+        setView('login');
+        showToast(err?.message || 'Something unexpected occurred. Please sign in again.', 'error');
+        return;
       }
     }
     setView('signup');
@@ -51,6 +55,18 @@ export function App() {
 
   useEffect(() => {
     bootstrap();
+  }, []);
+
+  useEffect(() => {
+    function onUnauthorized(e: Event) {
+      const msg = (e as CustomEvent<string>).detail || 'Something unexpected occurred. Please sign in again.';
+      localStorage.removeItem('scmp_token');
+      setUser(null);
+      setView('login');
+      showToast(msg, 'error');
+    }
+    window.addEventListener('scmp:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('scmp:unauthorized', onUnauthorized);
   }, []);
 
   function handleAuthSuccess(token: string, u: UserProfile) {

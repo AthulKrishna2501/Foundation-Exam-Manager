@@ -16,7 +16,7 @@ func TestPasswordHashing(t *testing.T) {
 }
 
 func TestJWTRoundTrip(t *testing.T) {
-	tok, err := GenerateToken("user-123", "STUDENT_COORDINATOR", "test-secret")
+	tok, err := GenerateToken("user-123", "STUDENT_COORDINATOR", "coord@example.com", "test-secret")
 	if err != nil {
 		t.Fatalf("generate token failed: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestJWTRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse token failed: %v", err)
 	}
-	if claims.UserID != "user-123" || claims.Role != "STUDENT_COORDINATOR" {
+	if claims.UserID != "user-123" || claims.Role != "STUDENT_COORDINATOR" || claims.Email != "coord@example.com" {
 		t.Fatalf("unexpected claims: %+v", claims)
 	}
 	if _, err := ParseToken(tok, "wrong-secret"); err == nil {

@@ -83,15 +83,19 @@ func Authenticate(pool *pgxpool.Pool, jwtSecret string) fiber.Handler {
 		}
 
 		var user auth.ContextUser
+		var dbEmail string
 		var appStatus, rejectionReason *string
 		err = pool.QueryRow(c.UserContext(), `
-			SELECT u.id, u.role, ca.status, ca.rejection_reason
+			SELECT u.id, u.email, u.role, ca.status, ca.rejection_reason
 			FROM users u
 			LEFT JOIN coordinator_applications ca ON ca.user_id = u.id
 			WHERE u.id = $1
-		`, claims.UserID).Scan(&user.ID, &user.Role, &appStatus, &rejectionReason)
+		`, claims.UserID).Scan(&user.ID, &dbEmail, &user.Role, &appStatus, &rejectionReason)
 		if err != nil {
-			return views.Error(c, fiber.StatusUnauthorized, "User account not found.")
+			return views.Error(c, fiber.StatusUnauthorized, "Something unexpected occurred. Please sign in again.")
+		}
+		if !strings.EqualFold(claims.Email, dbEmail) || claims.Role != user.Role {
+			return views.Error(c, fiber.StatusUnauthorized, "Something unexpected occurred. Please sign in again.")
 		}
 
 		if appStatus != nil {

@@ -108,7 +108,7 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 		return views.Error(ctx, fiber.StatusConflict, "Could not create user (email or phone may already exist).")
 	}
 
-	token, err := auth.GenerateToken(userID, models.RoleCoordinator, c.JWTSecret)
+	token, err := auth.GenerateToken(userID, models.RoleCoordinator, email, c.JWTSecret)
 	if err != nil {
 		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to generate session token.")
 	}
@@ -141,7 +141,7 @@ func (c *AuthController) Login(ctx *fiber.Ctx) error {
 		return views.Error(ctx, fiber.StatusUnauthorized, "Invalid email or password.")
 	}
 
-	token, err := auth.GenerateToken(userID, role, c.JWTSecret)
+	token, err := auth.GenerateToken(userID, role, email, c.JWTSecret)
 	if err != nil {
 		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to generate session token.")
 	}

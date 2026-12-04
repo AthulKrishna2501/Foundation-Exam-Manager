@@ -13,7 +13,11 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const errMsg = data.error || `Request failed (${res.status})`;
+    if (res.status === 401 && token && !path.startsWith('/auth/login') && !path.startsWith('/auth/signup')) {
+      window.dispatchEvent(new CustomEvent('scmp:unauthorized', { detail: errMsg }));
+    }
+    throw new Error(errMsg);
   }
   return data as T;
 }
