@@ -359,38 +359,40 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                 </div>
               </div>
 
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center gap-1.5" aria-label="Password strength">
-                  {[0, 1, 2, 3].map((idx) => (
-                    <div
-                      key={idx}
-                      className={`h-1.5 flex-1 rounded-full transition-colors duration-200 ${
-                        idx < strengthScore ? strengthBarColor : 'bg-slate-800'
-                      }`}
-                    />
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { ok: hasMinLen, label: '8+ characters' },
-                  { ok: hasLetter, label: 'Letters (A–Z)' },
-                  { ok: hasNumber, label: 'Numbers (0–9)' },
-                  { ok: hasSpecial, label: 'Special char (!@#)' },
-                ].map((rule) => (
-                  <div
-                    key={rule.label}
-                    className={`flex items-center gap-1.5 text-[11px] transition-colors ${
-                      rule.ok ? 'text-emerald-400' : 'text-slate-500'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[15px]">
-                      {rule.ok ? 'check_circle' : 'radio_button_unchecked'}
-                    </span>
-                    <span>{rule.label}</span>
+              {password.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-1.5" aria-label="Password strength">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div
+                        key={idx}
+                        className={`h-1.5 flex-1 rounded-full transition-colors duration-200 ${
+                          idx < strengthScore ? strengthBarColor : 'bg-slate-800'
+                        }`}
+                      />
+                    ))}
                   </div>
-                ))}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      { ok: hasMinLen, label: '8+ characters' },
+                      { ok: hasLetter, label: 'Letters (A–Z)' },
+                      { ok: hasNumber, label: 'Numbers (0–9)' },
+                      { ok: hasSpecial, label: 'Special char (!@#)' },
+                    ].map((rule) => (
+                      <div
+                        key={rule.label}
+                        className={`flex items-center gap-1.5 text-[11px] transition-colors ${
+                          rule.ok ? 'text-emerald-400' : 'text-slate-500'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]">
+                          {rule.ok ? 'check_circle' : 'radio_button_unchecked'}
+                        </span>
+                        <span>{rule.label}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
               {confirmPassword.length > 0 && (
                 <div
                   className={`flex items-center gap-1.5 text-[11px] ${
