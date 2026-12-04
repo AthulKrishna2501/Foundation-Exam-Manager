@@ -37,8 +37,20 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
       });
   }, []);
 
+  const hasMinLen = password.length >= 8;
+  const hasLetter = /[a-zA-Z]/.test(password);
+  const hasNumber = /[0-9]/.test(password);
+  const hasSpecial = /[^A-Za-z0-9\s]/.test(password);
+  const hasNoSpaces = !/\s/.test(password);
+  const passwordsMatch = password.length > 0 && password === confirmPassword;
+  const passwordValid = hasMinLen && hasLetter && hasNumber && hasSpecial && hasNoSpaces;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!passwordValid) {
+      onToast('Password must be 8+ characters with letters, numbers, and a special character (no spaces).', 'error');
+      return;
+    }
     if (password !== confirmPassword) {
       onToast('Passwords do not match.', 'error');
       return;
@@ -337,6 +349,39 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                   />
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {[
+                  { ok: hasMinLen, label: '8+ characters' },
+                  { ok: hasLetter, label: 'Letters (A–Z)' },
+                  { ok: hasNumber, label: 'Numbers (0–9)' },
+                  { ok: hasSpecial, label: 'Special char (!@#)' },
+                ].map((rule) => (
+                  <div
+                    key={rule.label}
+                    className={`flex items-center gap-1.5 text-[11px] transition-colors ${
+                      rule.ok ? 'text-emerald-400' : 'text-slate-500'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]">
+                      {rule.ok ? 'check_circle' : 'radio_button_unchecked'}
+                    </span>
+                    <span>{rule.label}</span>
+                  </div>
+                ))}
+              </div>
+              {confirmPassword.length > 0 && (
+                <div
+                  className={`flex items-center gap-1.5 text-[11px] ${
+                    passwordsMatch ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">
+                    {passwordsMatch ? 'check_circle' : 'cancel'}
+                  </span>
+                  <span>{passwordsMatch ? 'Passwords match' : 'Passwords do not match'}</span>
+                </div>
+              )}
 
               <div className="pt-2">
                 <button

@@ -2,8 +2,6 @@ package controllers
 
 import (
 	"errors"
-	"regexp"
-	"strings"
 
 	"coordinator-platform/internal/auth"
 	"coordinator-platform/internal/models"
@@ -13,8 +11,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5"
 )
-
-var validBatchNameRe = regexp.MustCompile(`^[A-Z0-9]{2,30}$`)
 
 type AuthController struct {
 	Users     *models.UserModel
@@ -47,10 +43,10 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 	email := validation.NormalizeEmail(req.Email)
 	phone, phoneOK := validation.NormalizePhone(req.Phone)
 	batchID := validation.SanitizeText(req.BatchID)
-	batchName := strings.ToUpper(validation.SanitizeText(req.BatchName))
+	batchName := validation.NormalizeBatchName(req.BatchName)
 
-	if len(name) < 2 {
-		return views.Error(ctx, fiber.StatusBadRequest, "Full name must be at least 2 characters.")
+	if len(name) < 2 || len(name) > 100 {
+		return views.Error(ctx, fiber.StatusBadRequest, "Full name must be between 2 and 100 characters.")
 	}
 	if !validation.IsValidEmail(email) {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid email address.")
@@ -58,11 +54,11 @@ func (c *AuthController) Signup(ctx *fiber.Ctx) error {
 	if !phoneOK {
 		return views.Error(ctx, fiber.StatusBadRequest, "Phone number must contain 10 to 15 digits.")
 	}
-	if !validation.IsValidUUID(batchID) && !validBatchNameRe.MatchString(batchName) {
+	if !validation.IsValidUUID(batchID) && !validation.IsValidBatchName(batchName) {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please select a batch or enter a valid batch name (uppercase letters and numbers, no spaces).")
 	}
-	if len(req.Password) < 8 {
-		return views.Error(ctx, fiber.StatusBadRequest, "Password must be at least 8 characters.")
+	if ok, msg := validation.ValidatePassword(req.Password); !ok {
+		return views.Error(ctx, fiber.StatusBadRequest, msg)
 	}
 
 	reqCtx := ctx.UserContext()

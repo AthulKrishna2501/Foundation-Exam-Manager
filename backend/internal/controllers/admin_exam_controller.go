@@ -50,7 +50,7 @@ func (c *AdminController) CreateExam(ctx *fiber.Ctx) error {
 		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
-	batchName := strings.ToUpper(validation.SanitizeText(req.BatchName))
+	batchName := validation.NormalizeBatchName(req.BatchName)
 	examType := validation.SanitizeText(req.ExamType)
 	rawDate := validation.SanitizeText(req.ExamDate)
 	targetCount := req.TargetCount
@@ -58,8 +58,8 @@ func (c *AdminController) CreateExam(ctx *fiber.Ctx) error {
 		targetCount = 8
 	}
 
-	if batchName == "" {
-		return views.Error(ctx, fiber.StatusBadRequest, "Batch code is required (e.g., FP138).")
+	if !validation.IsValidBatchName(batchName) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Batch code must be 2–30 uppercase letters and numbers with no spaces (e.g., FP138).")
 	}
 	if !map[string]bool{"Main": true, "Mock": true, "Reattempt": true}[examType] {
 		return views.Error(ctx, fiber.StatusBadRequest, "Exam type must be Main, Mock, or Reattempt.")
@@ -146,6 +146,9 @@ func (c *AdminController) ShareExamSheet(ctx *fiber.Ctx) error {
 	var req shareExamRequest
 	_ = views.DecodeJSON(ctx, &req)
 	sheetURL := validation.SanitizeText(req.SpreadsheetURL)
+	if sheetURL != "" && !validation.IsValidURL(sheetURL) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid Google Spreadsheet URL.")
+	}
 
 	finalURL, grantedCount, err := c.Exams.ShareSheet(ctx.UserContext(), examID, sheetURL)
 	if err != nil {

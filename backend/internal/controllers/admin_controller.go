@@ -40,8 +40,8 @@ func (c *AdminController) Overview(ctx *fiber.Ctx) error {
 }
 
 func (c *AdminController) ListCoordinators(ctx *fiber.Ctx) error {
-	statusFilter := strings.ToUpper(strings.TrimSpace(ctx.Query("status")))
-	search := strings.ToLower(strings.TrimSpace(ctx.Query("search")))
+	statusFilter := strings.ToUpper(validation.SanitizeText(ctx.Query("status")))
+	search := strings.ToLower(validation.SanitizeText(ctx.Query("search")))
 
 	if statusFilter == "" {
 		statusFilter = "ALL"
@@ -141,9 +141,9 @@ func (c *AdminController) CreateBatch(ctx *fiber.Ctx) error {
 		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
 	}
 
-	batchName := strings.ToUpper(validation.SanitizeText(req.BatchName))
-	if len(batchName) < 2 {
-		return views.Error(ctx, fiber.StatusBadRequest, "Batch name must be at least 2 characters.")
+	batchName := validation.NormalizeBatchName(req.BatchName)
+	if !validation.IsValidBatchName(batchName) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Batch name must be 2–30 uppercase letters and numbers with no spaces.")
 	}
 
 	b, err := c.Batches.Create(ctx.UserContext(), batchName)

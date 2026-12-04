@@ -53,7 +53,7 @@ func (c *CoordinatorController) UpdateReviewMeetLink(ctx *fiber.Ctx) error {
 	}
 
 	meetLink := validation.SanitizeText(req.MeetLink)
-	if !strings.HasPrefix(meetLink, "https://meet.google.com/") && !strings.HasPrefix(meetLink, "http") {
+	if !validation.IsValidMeetLink(meetLink) {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please enter a valid Google Meet link (https://meet.google.com/...).")
 	}
 
@@ -89,8 +89,8 @@ func (c *CoordinatorController) EvaluateReview(ctx *fiber.Ctx) error {
 		return views.Error(ctx, fiber.StatusBadRequest, "Scores cannot be negative.")
 	}
 
-	questions := validation.SanitizeText(req.QuestionsAsked)
-	feedback := validation.SanitizeText(req.Feedback)
+	questions := validation.SanitizeMultiline(req.QuestionsAsked)
+	feedback := validation.SanitizeMultiline(req.Feedback)
 	if questions == "" || feedback == "" {
 		return views.Error(ctx, fiber.StatusBadRequest, "Please record the questions asked and student feedback.")
 	}
