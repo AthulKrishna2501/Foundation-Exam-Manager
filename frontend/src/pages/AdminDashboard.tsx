@@ -1,0 +1,1818 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { apiRequest } from '../api/client';
+import { StatusBadge } from '../components/StatusBadge';
+import { AdminOverview, CoordinatorSummary, Exam, ExamCoordinator, StudentReview, UserProfile } from '../types';
+
+interface Props {
+  user: UserProfile;
+  onLogout: () => void;
+  onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
+}
+
+type AdminTab = 'overview' | 'coordinators' | 'exams' | 'all_exams';
+type FilterStatus = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
+type ExamFilterStatus = 'ALL' | 'UPCOMING' | 'PENDING' | 'COMPLETED';
+
+export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => {
+  const [tab, setTab] = useState<AdminTab>('overview');
+
+  // Coordinator management state
+  const [overview, setOverview] = useState<AdminOverview>({
+    total_coordinators: 0,
+    approved: 0,
+    pending: 0,
+    rejected: 0,
+    on_hold: 0,
+    total_exams: 0,
+    active_exams: 0,
+    shared_exams: 0,
+  });
+  const [coordinators, setCoordinators] = useState<CoordinatorSummary[]>([]);
+  const [filter, setFilter] = useState<FilterStatus>('ALL');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const hasMountedCoordFilter = useRef(false);
+  const [detailTarget, setDetailTarget] = useState<CoordinatorSummary | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<CoordinatorSummary | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [holdTarget, setHoldTarget] = useState<CoordinatorSummary | null>(null);
+  const [holdReason, setHoldReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Exam management state
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [activeExamId, setActiveExamId] = useState<string | null>(null);
+  const [examCoords, setExamCoords] = useState<ExamCoordinator[]>([]);
+  const [coordSearch, setCoordSearch] = useState('');
+  const [batchInput, setBatchInput] = useState('');
+  const [typeInput, setTypeInput] = useState<'Main' | 'Mock' | 'Reattempt'>('Main');
+  const [dateInput, setDateInput] = useState(() => new Date().toISOString().split('T')[0]);
+  const [targetCountInput, setTargetCountInput] = useState('8');
+  const [sheetUrlInput, setSheetUrlInput] = useState('');
+  const [creatingExam, setCreatingExam] = useState(false);
+  const [sharingExam, setSharingExam] = useState(false);
+  const [deleteExamTarget, setDeleteExamTarget] = useState<Exam | null>(null);
+  const [deletingExam, setDeletingExam] = useState(false);
+
+  // Student review assignment state
+  const [examReviews, setExamReviews] = useState<StudentReview[]>([]);
+  const [studentNamesInput, setStudentNamesInput] = useState('');
+  const [assigningStudents, setAssigningStudents] = useState(false);
+  const [reviewDetailTarget, setReviewDetailTarget] = useState<StudentReview | null>(null);
+
+  // All Exams directory tab state
+  const [examStatusFilter, setExamStatusFilter] = useState<ExamFilterStatus>('ALL');
+  const [examSearch, setExamSearch] = useState('');
+  const [examDetailTarget, setExamDetailTarget] = useState<Exam | null>(null);
+  const [examDetailCoords, setExamDetailCoords] = useState<ExamCoordinator[]>([]);
+  const [loadingExamDetail, setLoadingExamDetail] = useState(false);
+
+  async function loadAll(nextFilter = filter, nextSearch = debouncedSearch) {
+    try {
+      const [ov, coordRes, examRes] = await Promise.all([
+        apiRequest<AdminOverview>('/admin/overview'),
+        apiRequest<{ coordinators: CoordinatorSummary[] }>(
+          `/admin/coordinators?status=${encodeURIComponent(nextFilter)}&search=${encodeURIComponent(nextSearch)}`
+        ),
+        apiRequest<{ exams: Exam[] }>('/admin/exams'),
+      ]);
+      setOverview(ov);
+      setCoordinators(coordRes.coordinators || []);
+      const loadedExams = examRes.exams || [];
+      setExams(loadedExams);
+      if (!activeExamId && loadedExams.length > 0) {
+        setActiveExamId(loadedExams[0].id);
+      }
+    } catch (err: any) {
+      onToast(err.message || 'Failed to load admin data.', 'error');
+    }
+  }
+
+  async function loadCoordinators(nextFilter = filter, nextSearch = debouncedSearch) {
+    try {
+      const coordRes = await apiRequest<{ coordinators: CoordinatorSummary[] }>(
+        `/admin/coordinators?status=${encodeURIComponent(nextFilter)}&search=${encodeURIComponent(nextSearch)}`
+      );
+      setCoordinators(coordRes.coordinators || []);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to load coordinators.', 'error');
+    }
+  }
+
+  async function loadExams() {
+    try {
+      const examRes = await apiRequest<{ exams: Exam[] }>('/admin/exams');
+      const loadedExams = examRes.exams || [];
+      setExams(loadedExams);
+      if (!activeExamId && loadedExams.length > 0) {
+        setActiveExamId(loadedExams[0].id);
+      }
+    } catch (err: any) {
+      onToast(err.message || 'Failed to load exams.', 'error');
+    }
+  }
+
+  async function loadExamCoords(examId: string) {
+    try {
+      const res = await apiRequest<{ coordinators: ExamCoordinator[] }>(`/admin/exams/${examId}/coordinators`);
+      setExamCoords(res.coordinators || []);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to load exam coordinators.', 'error');
+    }
+  }
+
+  async function loadExamReviews(examId: string) {
+    try {
+      const res = await apiRequest<{ reviews: StudentReview[] }>(`/admin/exams/${examId}/reviews`);
+      setExamReviews(res.reviews || []);
+    } catch {
+      setExamReviews([]);
+    }
+  }
+
+  async function handleAssignStudents(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeExam) return;
+    const students = studentNamesInput
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (students.length === 0) {
+      onToast('Enter at least one student name.', 'error');
+      return;
+    }
+    setAssigningStudents(true);
+    try {
+      const res = await apiRequest<{ assigned_count: number; coordinators: number }>(
+        `/admin/exams/${activeExam.id}/students/assign`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ students }),
+        }
+      );
+      onToast(`Assigned ${res.assigned_count} student(s) across ${res.coordinators} coordinator(s).`, 'success');
+      setStudentNamesInput('');
+      await loadExamReviews(activeExam.id);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to assign students.', 'error');
+    } finally {
+      setAssigningStudents(false);
+    }
+  }
+
+  async function handleDeleteExam() {
+    if (!deleteExamTarget) return;
+    setDeletingExam(true);
+    try {
+      await apiRequest(`/admin/exams/${deleteExamTarget.id}`, { method: 'DELETE' });
+      onToast(`Deleted "${deleteExamTarget.sheet_name}".`, 'success');
+      const remaining = exams.filter((e) => e.id !== deleteExamTarget.id);
+      setExams(remaining);
+      if (activeExamId === deleteExamTarget.id) {
+        const nextActive = remaining.find((e) => e.status !== 'COMPLETED');
+        setActiveExamId(nextActive ? nextActive.id : null);
+      }
+      setDeleteExamTarget(null);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to delete exam.', 'error');
+    } finally {
+      setDeletingExam(false);
+    }
+  }
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    loadAll(filter, debouncedSearch);
+  }, []);
+
+  useEffect(() => {
+    if (!hasMountedCoordFilter.current) {
+      hasMountedCoordFilter.current = true;
+      return;
+    }
+    loadCoordinators(filter, debouncedSearch);
+  }, [filter, debouncedSearch]);
+
+  useEffect(() => {
+    if (activeExamId) {
+      loadExamCoords(activeExamId);
+      loadExamReviews(activeExamId);
+      const ex = exams.find((e) => e.id === activeExamId);
+      setSheetUrlInput(ex?.spreadsheet_url || '');
+    } else {
+      setExamCoords([]);
+      setExamReviews([]);
+    }
+  }, [activeExamId]);
+
+  // Real-time polling (every 5s) so Admin sees live coordinator slot allocations
+  useEffect(() => {
+    if (tab !== 'exams' && tab !== 'overview') return;
+    const timer = setInterval(() => {
+      if (tab === 'overview') {
+        loadAll(filter, debouncedSearch);
+      } else if (tab === 'exams') {
+        loadExams();
+      }
+      if (activeExamId && tab === 'exams') {
+        loadExamCoords(activeExamId);
+        loadExamReviews(activeExamId);
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [tab, activeExamId, filter, debouncedSearch]);
+
+  const activeExams = useMemo(() => exams.filter((e) => e.status !== 'COMPLETED'), [exams]);
+  const activeExam = useMemo(
+    () => activeExams.find((e) => e.id === activeExamId) || activeExams[0] || null,
+    [activeExams, activeExamId]
+  );
+
+  function getExamLifecycleStatus(ex: Exam): 'UPCOMING' | 'PENDING' | 'COMPLETED' {
+    if (ex.status === 'COMPLETED') return 'COMPLETED';
+    const today = new Date().toISOString().split('T')[0];
+    return ex.exam_date <= today ? 'PENDING' : 'UPCOMING';
+  }
+
+  const filteredAllExams = useMemo(() => {
+    const q = examSearch.trim().toLowerCase();
+    return exams.filter((ex) => {
+      if (examStatusFilter !== 'ALL' && getExamLifecycleStatus(ex) !== examStatusFilter) return false;
+      if (!q) return true;
+      return (
+        ex.sheet_name.toLowerCase().includes(q) ||
+        ex.batch_name.toLowerCase().includes(q) ||
+        ex.exam_type.toLowerCase().includes(q)
+      );
+    });
+  }, [exams, examStatusFilter, examSearch]);
+
+  async function openExamDetailModal(exam: Exam) {
+    setExamDetailTarget(exam);
+    setExamDetailCoords([]);
+    setLoadingExamDetail(true);
+    try {
+      const res = await apiRequest<{ coordinators: ExamCoordinator[] }>(`/admin/exams/${exam.id}/coordinators`);
+      setExamDetailCoords(res.coordinators || []);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to load coordinators.', 'error');
+    } finally {
+      setLoadingExamDetail(false);
+    }
+  }
+
+  const interestedExamCoords = useMemo(() => {
+    const q = coordSearch.trim().toLowerCase();
+    return examCoords.filter((ec) => {
+      if (ec.rsvp_status !== 'INTERESTED' && ec.rsvp_status !== 'SELECTED') return false;
+      if (!q) return true;
+      return (
+        ec.name.toLowerCase().includes(q) ||
+        ec.email.toLowerCase().includes(q) ||
+        (ec.batch_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [examCoords, coordSearch]);
+
+  const approvedCoordinators = useMemo(() => {
+    return coordinators.filter((c) => c.status === 'APPROVED');
+  }, [coordinators]);
+
+  const assignedMap = useMemo(() => {
+    const map: Record<string, ExamCoordinator> = {};
+    examCoords.forEach((ec) => {
+      map[ec.user_id] = ec;
+    });
+    return map;
+  }, [examCoords]);
+
+  async function handleApprove(id: string) {
+    try {
+      await apiRequest(`/admin/coordinators/${id}/approve`, { method: 'POST' });
+      onToast('Coordinator approved!', 'success');
+      const prev = coordinators.find((c) => c.id === id);
+      setCoordinators((list) =>
+        list
+          .map((c) => (c.id === id ? { ...c, status: 'APPROVED' as const, rejection_reason: '' } : c))
+          .filter((c) => filter === 'ALL' || c.status === filter)
+      );
+      if (detailTarget?.id === id) {
+        setDetailTarget((d) => (d ? { ...d, status: 'APPROVED', rejection_reason: '' } : d));
+      }
+      if (prev && prev.status !== 'APPROVED') {
+        setOverview((ov) => ({
+          ...ov,
+          approved: ov.approved + 1,
+          pending: prev.status === 'PENDING' ? Math.max(0, ov.pending - 1) : ov.pending,
+          rejected: prev.status === 'REJECTED' ? Math.max(0, ov.rejected - 1) : ov.rejected,
+        }));
+      }
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    }
+  }
+
+  async function handleRejectSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rejectTarget) return;
+    const reason = rejectReason.trim();
+    if (reason.length < 3) {
+      onToast('Please enter a rejection reason (min 3 characters).', 'error');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiRequest(`/admin/coordinators/${rejectTarget.id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ rejection_reason: reason }),
+      });
+      const targetId = rejectTarget.id;
+      const prevStatus = rejectTarget.status;
+      setRejectTarget(null);
+      setRejectReason('');
+      onToast('Coordinator rejected.', 'info');
+      setCoordinators((list) =>
+        list
+          .map((c) => (c.id === targetId ? { ...c, status: 'REJECTED' as const, rejection_reason: reason } : c))
+          .filter((c) => filter === 'ALL' || c.status === filter)
+      );
+      if (detailTarget?.id === targetId) {
+        setDetailTarget((d) => (d ? { ...d, status: 'REJECTED', rejection_reason: reason } : d));
+      }
+      if (prevStatus !== 'REJECTED') {
+        setOverview((ov) => ({
+          ...ov,
+          rejected: ov.rejected + 1,
+          pending: prevStatus === 'PENDING' ? Math.max(0, ov.pending - 1) : ov.pending,
+          approved: prevStatus === 'APPROVED' ? Math.max(0, ov.approved - 1) : ov.approved,
+        }));
+      }
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleHoldSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!holdTarget) return;
+    const reason = holdReason.trim();
+    if (reason.length < 2) {
+      onToast('Please enter a hold reason.', 'error');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiRequest(`/admin/coordinators/${holdTarget.id}/hold`, {
+        method: 'POST',
+        body: JSON.stringify({ hold_reason: reason }),
+      });
+      const targetId = holdTarget.id;
+      const wasOnHold = holdTarget.on_hold;
+      setHoldTarget(null);
+      setHoldReason('');
+      onToast('Coordinator placed on hold.', 'info');
+      setCoordinators((list) =>
+        list.map((c) => (c.id === targetId ? { ...c, on_hold: true, hold_reason: reason } : c))
+      );
+      if (detailTarget?.id === targetId) {
+        setDetailTarget((d) => (d ? { ...d, on_hold: true, hold_reason: reason } : d));
+      }
+      if (!wasOnHold) {
+        setOverview((ov) => ({ ...ov, on_hold: ov.on_hold + 1 }));
+      }
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleUnhold(id: string) {
+    try {
+      await apiRequest(`/admin/coordinators/${id}/unhold`, { method: 'POST' });
+      onToast('Coordinator hold removed.', 'success');
+      const prev = coordinators.find((c) => c.id === id);
+      setCoordinators((list) =>
+        list.map((c) => (c.id === id ? { ...c, on_hold: false, hold_reason: '' } : c))
+      );
+      if (detailTarget?.id === id) {
+        setDetailTarget((d) => (d ? { ...d, on_hold: false, hold_reason: '' } : d));
+      }
+      if (prev?.on_hold) {
+        setOverview((ov) => ({ ...ov, on_hold: Math.max(0, ov.on_hold - 1) }));
+      }
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    }
+  }
+
+  async function handleCreateExam(e: React.FormEvent) {
+    e.preventDefault();
+    setCreatingExam(true);
+    try {
+      const res = await apiRequest<{ exam: Exam }>('/admin/exams', {
+        method: 'POST',
+        body: JSON.stringify({
+          batch_name: batchInput,
+          exam_type: typeInput,
+          exam_date: dateInput,
+          target_count: Math.max(1, parseInt(targetCountInput, 10) || 8),
+        }),
+      });
+      setBatchInput('');
+      setActiveExamId(res.exam.id);
+      onToast(`Created: ${res.exam.sheet_name}`, 'success');
+      await loadExams();
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    } finally {
+      setCreatingExam(false);
+    }
+  }
+
+  async function handleToggleExamCoord(userId: string, selected: boolean) {
+    if (!activeExam) return;
+    try {
+      await apiRequest(`/admin/exams/${activeExam.id}/coordinators`, {
+        method: 'POST',
+        body: JSON.stringify({ user_id: userId, selected }),
+      });
+      await Promise.all([loadExamCoords(activeExam.id), loadExams()]);
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    }
+  }
+
+  async function handlePublishExam(examId: string) {
+    try {
+      await apiRequest(`/admin/exams/${examId}/publish`, { method: 'POST' });
+      onToast('Exam published to coordinator portals.', 'success');
+      await loadExams();
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    }
+  }
+
+  async function handleShareExam() {
+    if (!activeExam) return;
+    setSharingExam(true);
+    try {
+      const res = await apiRequest<{ spreadsheet_url: string; granted_count: number }>(
+        `/admin/exams/${activeExam.id}/share`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ spreadsheet_url: sheetUrlInput.trim() }),
+        }
+      );
+      setSheetUrlInput(res.spreadsheet_url);
+      onToast(`Exam shared with ${res.granted_count} coordinator(s)!`, 'success');
+      await Promise.all([loadExamCoords(activeExam.id), loadExams()]);
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    } finally {
+      setSharingExam(false);
+    }
+  }
+
+  async function handleMarkCompleted(examId: string) {
+    try {
+      await apiRequest(`/admin/exams/${examId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'COMPLETED' }),
+      });
+      onToast('Exam marked as completed.', 'success');
+      await loadExams();
+    } catch (err: any) {
+      onToast(err.message, 'error');
+    }
+  }
+
+  async function handleBulkToggleExamCoords(selectAll: boolean) {
+    if (!activeExam) return;
+    const targets = approvedCoordinators.filter((c) => {
+      const entry = assignedMap[c.id];
+      if (selectAll) {
+        return !c.on_hold && !entry;
+      }
+      return Boolean(entry) && !entry.access_granted;
+    });
+    if (targets.length === 0) return;
+
+    try {
+      await Promise.all(
+        targets.map((c) =>
+          apiRequest(`/admin/exams/${activeExam.id}/coordinators`, {
+            method: 'POST',
+            body: JSON.stringify({ user_id: c.id, selected: selectAll }),
+          })
+        )
+      );
+      await Promise.all([loadExamCoords(activeExam.id), loadExams()]);
+      onToast(
+        selectAll ? `Selected ${targets.length} coordinator(s).` : `Deselected ${targets.length} coordinator(s).`,
+        'success'
+      );
+    } catch (err: any) {
+      onToast(err.message || 'Bulk update failed.', 'error');
+    }
+  }
+
+  const examBadge = (status: Exam['status']) => {
+    const styles: Record<string, string> = {
+      OPEN: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+      PUBLISHED: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+      READY_FOR_APPROVAL: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+      FULLY_STAFFED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      SHARED: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+      COMPLETED: 'bg-slate-800 text-slate-300 border-slate-700',
+    };
+    return (
+      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${styles[status] || ''}`}>
+        {status.replace(/_/g, ' ')}
+      </span>
+    );
+  };
+
+  const navBtn = (id: AdminTab, icon: string, label: string, badge?: number) => {
+    const active = tab === id;
+    return (
+      <button
+        onClick={() => setTab(id)}
+        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+          active
+            ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40'
+            : 'text-slate-400 border border-transparent hover:bg-[#121622] hover:text-slate-200'
+        }`}
+      >
+        <span className="flex items-center gap-2.5">
+          <span className={`material-symbols-outlined text-lg ${active ? 'text-indigo-400' : 'text-slate-400'}`}>
+            {icon}
+          </span>
+          <span>{label}</span>
+        </span>
+        {badge && badge > 0 ? (
+          <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-500/20 text-amber-300 font-bold">
+            {badge}
+          </span>
+        ) : null}
+      </button>
+    );
+  };
+
+  const filterBtn = (f: FilterStatus, label: string) => (
+    <button
+      onClick={() => setFilter(f)}
+      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+        filter === f
+          ? 'bg-indigo-600 border-indigo-500 text-white'
+          : 'bg-[#121622] border-slate-800 text-slate-400 hover:text-white'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#090b10] text-slate-100">
+      {/* Sidebar */}
+      <aside className="w-full lg:w-64 bg-[#0a0d14] border-b lg:border-b-0 lg:border-r border-slate-800/80 p-5 flex flex-col justify-between">
+        <div>
+          <div className="flex items-center gap-3 pb-5 mb-5 border-b border-slate-800/70">
+            <div className="w-10 h-10 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+              <span className="material-symbols-outlined text-2xl">admin_panel_settings</span>
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-widest text-indigo-400">ADMIN PORTAL</div>
+              <div className="text-sm font-bold text-white truncate">{user.name}</div>
+            </div>
+          </div>
+
+          <nav className="flex lg:flex-col gap-2">
+            {navBtn('overview', 'dashboard', 'Overview')}
+            {navBtn('coordinators', 'group', 'Coordinators', overview.pending)}
+            {navBtn('exams', 'assignment', 'Exam Management', overview.active_exams)}
+            {navBtn('all_exams', 'fact_check', 'All Exams', overview.total_exams)}
+          </nav>
+        </div>
+
+        <div className="mt-6 pt-4 border-t border-slate-800/70">
+          <button
+            onClick={onLogout}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium text-rose-400 hover:bg-rose-950/30 border border-transparent hover:border-rose-500/20 transition-all"
+          >
+            <span className="material-symbols-outlined text-lg">logout</span>
+            <span>Logout</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace */}
+      <main className="flex-1 p-5 sm:p-7 lg:p-9 max-w-7xl w-full mx-auto">
+        {tab === 'overview' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white tracking-tight">Admin Overview</h1>
+              <p className="text-sm text-slate-400 mt-1">
+                Centralized monitoring of coordinators, approvals, and Foundation examinations.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                <div className="text-xs text-slate-400 uppercase font-semibold">Total Coordinators</div>
+                <div className="font-display text-3xl font-bold text-white mt-2">{overview.total_coordinators}</div>
+                <div className="text-xs text-slate-500 mt-1">
+                  {overview.approved} approved &bull; {overview.on_hold} on hold
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                <div className="text-xs text-slate-400 uppercase font-semibold">Pending Approvals</div>
+                <div className="font-display text-3xl font-bold text-amber-300 mt-2">{overview.pending}</div>
+                <button
+                  onClick={() => {
+                    setFilter('PENDING');
+                    setTab('coordinators');
+                  }}
+                  className="text-xs text-indigo-400 hover:underline mt-1"
+                >
+                  Review requests &rarr;
+                </button>
+              </div>
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                <div className="text-xs text-slate-400 uppercase font-semibold">Active Exams</div>
+                <div className="font-display text-3xl font-bold text-indigo-400 mt-2">{overview.active_exams}</div>
+                <button
+                  onClick={() => setTab('exams')}
+                  className="text-xs text-indigo-400 hover:underline mt-1"
+                >
+                  Manage exams &rarr;
+                </button>
+              </div>
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                <div className="text-xs text-slate-400 uppercase font-semibold">Shared / Completed</div>
+                <div className="font-display text-3xl font-bold text-emerald-400 mt-2">{overview.shared_exams}</div>
+                <div className="text-xs text-slate-500 mt-1">Total exams: {overview.total_exams}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-display text-base font-bold text-white">Recent Coordinator Requests</h2>
+                  <button onClick={() => setTab('coordinators')} className="text-xs text-indigo-400 hover:underline">
+                    View all
+                  </button>
+                </div>
+                {coordinators.slice(0, 5).map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between py-2.5 border-b border-slate-800/60 last:border-0 text-sm"
+                  >
+                    <div>
+                      <div className="font-medium text-white">{c.name}</div>
+                      <div className="text-xs text-slate-400">
+                        {c.batch_name || '—'} &bull; {c.registration_type}
+                      </div>
+                    </div>
+                    <StatusBadge status={c.status} />
+                  </div>
+                ))}
+                {coordinators.length === 0 && <div className="text-sm text-slate-500 py-4">No coordinators yet.</div>}
+              </div>
+
+              <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-display text-base font-bold text-white">Recent Exams</h2>
+                  <button onClick={() => setTab('exams')} className="text-xs text-indigo-400 hover:underline">
+                    Manage all
+                  </button>
+                </div>
+                {exams.slice(0, 5).map((ex) => (
+                  <div
+                    key={ex.id}
+                    onClick={() => {
+                      setActiveExamId(ex.id);
+                      setTab('exams');
+                    }}
+                    className="flex items-center justify-between py-2.5 border-b border-slate-800/60 last:border-0 text-sm cursor-pointer hover:bg-[#121622] px-2 rounded-lg"
+                  >
+                    <div>
+                      <div className="font-medium text-white">{ex.sheet_name}</div>
+                      <div className="text-xs text-slate-400">
+                        Coordinators: {ex.selected_count} / {ex.target_count}
+                      </div>
+                    </div>
+                    {ex.status !== 'FULLY_STAFFED' && examBadge(ex.status)}
+                  </div>
+                ))}
+                {exams.length === 0 && <div className="text-sm text-slate-500 py-4">No exams created yet.</div>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'coordinators' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white tracking-tight">Coordinator Management</h1>
+              <p className="text-sm text-slate-400 mt-1">
+                Review registrations, approve/reject applicants, and manage coordinator holds.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex flex-wrap gap-2">
+                  {filterBtn('ALL', 'All')}
+                  {filterBtn('PENDING', 'Pending')}
+                  {filterBtn('APPROVED', 'Approved')}
+                  {filterBtn('REJECTED', 'Rejected')}
+                </div>
+                <input
+                  type="text"
+                  placeholder="Search name, email, phone, batch..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full sm:w-72 px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#121622] text-[11px] uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="py-3 px-4">Name</th>
+                      <th className="py-3 px-4">Email</th>
+                      <th className="py-3 px-4">Phone</th>
+                      <th className="py-3 px-4">Batch</th>
+                      <th className="py-3 px-4">Registration Type</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {coordinators.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 text-center text-slate-500 text-sm">
+                          No coordinator registrations found.
+                        </td>
+                      </tr>
+                    ) : (
+                      coordinators.map((c) => (
+                        <tr key={c.id} className="border-b border-slate-800/70 hover:bg-slate-800/30 text-sm">
+                          <td className="py-3 px-4 font-medium text-white">
+                            <div className="flex items-center gap-2">
+                              <span>{c.name}</span>
+                              {c.on_hold && (
+                                <span
+                                  title={`Hold Reason: ${c.hold_reason}`}
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 cursor-help"
+                                >
+                                  HOLD
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-400">{c.email}</td>
+                          <td className="py-3 px-4 text-slate-400">{c.phone}</td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">
+                              {c.batch_name || '—'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-400">{c.registration_type}</td>
+                          <td className="py-3 px-4">
+                            <StatusBadge status={c.status} />
+                          </td>
+                          <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                            <button
+                              onClick={() => setDetailTarget(c)}
+                              className="px-2.5 py-1 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-slate-800"
+                            >
+                              Details
+                            </button>
+                            {c.status === 'PENDING' && (
+                              <>
+                                <button
+                                  onClick={() => handleApprove(c.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setRejectTarget(c);
+                                    setRejectReason('');
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-xs font-semibold text-white"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {c.status === 'APPROVED' &&
+                              (c.on_hold ? (
+                                <button
+                                  onClick={() => handleUnhold(c.id)}
+                                  className="px-2.5 py-1 rounded-lg border border-amber-500/40 text-amber-300 text-xs font-semibold hover:bg-amber-500/10"
+                                >
+                                  Unhold
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setHoldTarget(c);
+                                    setHoldReason('');
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-slate-800"
+                                >
+                                  Hold
+                                </button>
+                              ))}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'exams' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white tracking-tight">Exam Management</h1>
+              <p className="text-sm text-slate-400 mt-1">
+                Schedule Foundation exams, select coordinators, and share exam spreadsheets.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              {/* Left: Create Exam + History */}
+              <div className="xl:col-span-4 space-y-5">
+                <form
+                  onSubmit={handleCreateExam}
+                  className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-3"
+                >
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    1. Create New Exam
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">Batch Code</label>
+                    <input
+                      type="text"
+                      required
+                      value={batchInput}
+                      onChange={(e) => setBatchInput(e.target.value)}
+                      placeholder="e.g. FP138 or BCK316"
+                      className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">Exam Type</label>
+                    <select
+                      value={typeInput}
+                      onChange={(e) => setTypeInput(e.target.value as any)}
+                      className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+                    >
+                      <option value="Main">Foundation Main</option>
+                      <option value="Mock">Foundation Mock</option>
+                      <option value="Reattempt">Foundation Reattempt</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1">Exam Date</label>
+                      <input
+                        type="date"
+                        required
+                        value={dateInput}
+                        onChange={(e) => setDateInput(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1">Need Coords</label>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={targetCountInput}
+                        onChange={(e) => setTargetCountInput(e.target.value)}
+                        onBlur={() => {
+                          if (!targetCountInput || parseInt(targetCountInput, 10) < 1) {
+                            setTargetCountInput('1');
+                          }
+                        }}
+                        className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={creatingExam}
+                    className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-sm font-semibold text-white"
+                  >
+                    {creatingExam ? 'Creating...' : '+ Create Exam'}
+                  </button>
+                </form>
+
+                <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+                    Active Exams ({activeExams.length})
+                  </div>
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {activeExams.length === 0 ? (
+                      <div className="text-sm text-slate-500 py-4 text-center">No active exams. Create one above or view completed exams in All Exams.</div>
+                    ) : (
+                      activeExams.map((ex) => (
+                        <div
+                          key={ex.id}
+                          onClick={() => setActiveExamId(ex.id)}
+                          className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                            activeExam && ex.id === activeExam.id
+                              ? 'bg-indigo-600/15 border-indigo-500/50'
+                              : 'bg-[#121622] border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-xs font-semibold text-white">{ex.sheet_name}</div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {ex.status !== 'FULLY_STAFFED' && examBadge(ex.status)}
+                              <button
+                                type="button"
+                                title="Delete Exam"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteExamTarget(ex);
+                                }}
+                                className="p-0.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">close</span>
+                              </button>
+                            </div>
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-1.5">
+                            Selected: <strong>{ex.selected_count}</strong> / {ex.target_count}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Active Exam Workspace */}
+              <div className="xl:col-span-8 rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+                {!activeExam ? (
+                  <div className="py-16 text-center text-slate-500 text-sm">
+                    Select an exam from the left or create a new one.
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-800">
+                      <div>
+                        <h2 className="font-display text-lg font-bold text-white">{activeExam.sheet_name}</h2>
+                        <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
+                          <span>
+                            Selected: <strong>{activeExam.selected_count}</strong> / {activeExam.target_count}
+                          </span>
+                          {activeExam.status !== 'FULLY_STAFFED' && examBadge(activeExam.status)}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {activeExam.status === 'OPEN' && (
+                          <button
+                            onClick={() => handlePublishExam(activeExam.id)}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
+                          >
+                            Publish Exam
+                          </button>
+                        )}
+                        {activeExam.spreadsheet_url && (
+                          <a
+                            href={activeExam.spreadsheet_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                          >
+                            Open Sheet &#8599;
+                          </a>
+                        )}
+                        {activeExam.status === 'SHARED' && (
+                          <button
+                            onClick={() => handleMarkCompleted(activeExam.id)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                          >
+                            Mark Completed
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Coordinator Announcement Message */}
+                    {(() => {
+                      const dParts = activeExam.exam_date.split('-');
+                      const displayDate = dParts.length === 3 ? `${dParts[2]}-${dParts[1]}-${dParts[0]}` : activeExam.exam_date;
+                      const announcementMsg =
+                        `📢 *Foundation ${activeExam.exam_type} Exam — ${activeExam.batch_name} (${displayDate})*\n\n` +
+                        `We need *${activeExam.target_count} Foundation Coordinators* for the upcoming exam on *${displayDate}*.\n\n` +
+                        `Please open the Student Coordinator Portal and mark yourself as *Interested* to claim your slot:\n` +
+                        `👉 ${window.location.origin}`;
+                      return (
+                        <div className="rounded-xl bg-[#121622] border border-slate-800 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
+                              Coordinator Announcement Message
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(announcementMsg);
+                                onToast('Announcement message copied!', 'success');
+                              }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-xs font-semibold"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">content_copy</span>
+                              Copy Message
+                            </button>
+                          </div>
+                          <pre className="whitespace-pre-wrap font-sans text-xs text-slate-300 leading-relaxed">
+                            {announcementMsg}
+                          </pre>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Interested Coordinators */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        2. Interested Coordinators ({interestedExamCoords.length})
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <input
+                          type="text"
+                          placeholder="Search interested coordinator..."
+                          value={coordSearch}
+                          onChange={(e) => setCoordSearch(e.target.value)}
+                          className="w-full sm:w-64 px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-800">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-[#121622] text-[11px] uppercase tracking-wider text-slate-400 sticky top-0">
+                          <tr>
+                            <th className="py-2.5 px-4 w-16">Slot</th>
+                            <th className="py-2.5 px-4">Coordinator</th>
+                            <th className="py-2.5 px-4">Batch</th>
+                            <th className="py-2.5 px-4 text-right">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {interestedExamCoords.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="py-8 text-center text-slate-500 text-xs">
+                                No coordinators have marked themselves as interested for this exam yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            interestedExamCoords.map((ec, idx) => {
+                              const isGranted = Boolean(ec.access_granted);
+                              return (
+                                <tr
+                                  key={ec.id}
+                                  className="border-b border-slate-800/60 last:border-0 hover:bg-[#121622] text-sm"
+                                >
+                                  <td className="py-2.5 px-4 text-xs font-semibold text-slate-400">
+                                    #{ec.slot_order > 0 ? ec.slot_order : idx + 1}
+                                  </td>
+                                  <td className="py-2.5 px-4">
+                                    <div className="font-medium text-white">{ec.name}</div>
+                                    <div className="text-xs text-slate-400">{ec.email}</div>
+                                  </td>
+                                  <td className="py-2.5 px-4">
+                                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">
+                                      {ec.batch_name || '—'}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-4 text-right space-x-2">
+                                    {isGranted ? (
+                                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                        Shared
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                                          {ec.rsvp_status === 'INTERESTED' ? 'Interested' : 'Selected'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleExamCoord(ec.user_id, false)}
+                                          className="px-2 py-0.5 rounded-md border border-slate-700 hover:bg-slate-800 text-[11px] text-slate-300"
+                                        >
+                                          Remove
+                                        </button>
+                                      </>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Share Bar */}
+                    <div className="pt-4 border-t border-slate-800 space-y-3">
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">
+                          Google Spreadsheet URL (optional — leave blank to auto-generate record URL)
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <div className="relative flex-1 min-w-[220px]">
+                            <input
+                              type="url"
+                              value={sheetUrlInput}
+                              readOnly={activeExam.status === 'COMPLETED'}
+                              onChange={(e) => setSheetUrlInput(e.target.value)}
+                              placeholder="https://docs.google.com/spreadsheets/d/..."
+                              className="w-full pl-3.5 pr-9 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                            />
+                            {sheetUrlInput && (
+                              <button
+                                type="button"
+                                title="Copy Spreadsheet URL"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(sheetUrlInput);
+                                  onToast('Spreadsheet URL copied!', 'success');
+                                }}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 rounded"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">content_copy</span>
+                              </button>
+                            )}
+                          </div>
+                          {activeExam.status === 'COMPLETED' ? (
+                            <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold">
+                              <span className="material-symbols-outlined text-sm text-emerald-400">task_alt</span>
+                              Exam Completed
+                            </span>
+                          ) : (
+                            <button
+                              onClick={handleShareExam}
+                              disabled={sharingExam || activeExam.selected_count === 0}
+                              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white"
+                            >
+                              {sharingExam ? 'Sharing...' : `3. Approve & Share (${activeExam.selected_count})`}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 4. Automated Student Review Assignment */}
+                    <div className="pt-5 border-t border-slate-800 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            4. Automated Student Review Assignment
+                          </h4>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Paste student names (comma or newline separated) to evenly distribute them across assigned coordinators.
+                          </p>
+                        </div>
+                        <span className="text-xs text-slate-400">
+                          Assigned: <strong className="text-white">{examReviews.length}</strong>
+                        </span>
+                      </div>
+
+                      <form onSubmit={handleAssignStudents} className="space-y-2.5">
+                        <textarea
+                          rows={2}
+                          value={studentNamesInput}
+                          onChange={(e) => setStudentNamesInput(e.target.value)}
+                          placeholder="e.g. Arjun Nair, Meera Menon, Rahul Das"
+                          className="w-full px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                        />
+                        <div className="flex justify-end">
+                          <button
+                            type="submit"
+                            disabled={assigningStudents || !studentNamesInput.trim()}
+                            className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white transition-colors"
+                          >
+                            {assigningStudents ? 'Assigning...' : 'Auto-Assign Students'}
+                          </button>
+                        </div>
+                      </form>
+
+                      {examReviews.length > 0 && (
+                        <div className="overflow-x-auto border border-slate-800 rounded-xl">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 bg-[#0a0c12]">
+                                <th className="py-2.5 px-3">Student</th>
+                                <th className="py-2.5 px-3">Coordinator</th>
+                                <th className="py-2.5 px-3">Google Meet Link</th>
+                                <th className="py-2.5 px-3">Scores (T / P)</th>
+                                <th className="py-2.5 px-3">Status</th>
+                                <th className="py-2.5 px-3 text-right">Feedback</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/80 text-xs">
+                              {examReviews.map((rev) => (
+                                <tr key={rev.id} className="hover:bg-white/[0.02]">
+                                  <td className="py-2.5 px-3 font-medium text-white">{rev.student_name}</td>
+                                  <td className="py-2.5 px-3 text-slate-300">{rev.coordinator_name || '—'}</td>
+                                  <td className="py-2.5 px-3">
+                                    {rev.meet_link ? (
+                                      <div className="flex items-center gap-1.5">
+                                        <a
+                                          href={rev.meet_link}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-indigo-400 hover:underline truncate max-w-[160px]"
+                                        >
+                                          {rev.meet_link}
+                                        </a>
+                                        <button
+                                          type="button"
+                                          title="Copy Meet Link"
+                                          onClick={() => {
+                                            navigator.clipboard.writeText(rev.meet_link!);
+                                            onToast('Meet link copied!', 'success');
+                                          }}
+                                          className="text-slate-400 hover:text-white p-0.5 rounded"
+                                        >
+                                          <span className="material-symbols-outlined text-[15px]">content_copy</span>
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <span className="text-slate-500">Pending link</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-300">
+                                    {rev.status === 'COMPLETED' ? (
+                                      <span>
+                                        {rev.theory_score ?? 0} / {rev.practical_score ?? 0}{' '}
+                                        {rev.result && rev.result !== 'PENDING' && (
+                                          <span
+                                            className={`ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                              rev.result === 'PASS'
+                                                ? 'bg-emerald-500/15 text-emerald-400'
+                                                : 'bg-rose-500/15 text-rose-400'
+                                            }`}
+                                          >
+                                            {rev.result}
+                                          </span>
+                                        )}
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-500">—</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                        rev.status === 'COMPLETED'
+                                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                          : rev.meet_link
+                                          ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                          : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                                      }`}
+                                    >
+                                      {rev.status === 'COMPLETED'
+                                        ? 'COMPLETED'
+                                        : rev.meet_link
+                                        ? 'MEET READY'
+                                        : 'PENDING'}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => setReviewDetailTarget(rev)}
+                                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200"
+                                    >
+                                      View
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'all_exams' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-white tracking-tight">All Exams</h1>
+              <p className="text-sm text-slate-400 mt-1">
+                Filter all scheduled and completed exams. Click any exam to view the coordinators who took it.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-400 font-medium">Status:</label>
+                  <div className="relative">
+                    <select
+                      value={examStatusFilter}
+                      onChange={(e) => setExamStatusFilter(e.target.value as ExamFilterStatus)}
+                      className="appearance-none bg-none pl-3.5 pr-9 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="UPCOMING">Upcoming</option>
+                      <option value="PENDING">Pending</option>
+                      <option value="COMPLETED">Completed</option>
+                    </select>
+                    <span className="material-symbols-outlined pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">
+                      expand_more
+                    </span>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Search batch, type, or exam name..."
+                  value={examSearch}
+                  onChange={(e) => setExamSearch(e.target.value)}
+                  className="w-full sm:w-72 px-3.5 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#121622] text-[11px] uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="py-3 px-4">Exam Name</th>
+                      <th className="py-3 px-4">Batch</th>
+                      <th className="py-3 px-4">Type</th>
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Coordinators</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAllExams.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 text-center text-slate-500 text-sm">
+                          No exams match the selected filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredAllExams.map((ex) => (
+                        <tr
+                          key={ex.id}
+                          onClick={() => openExamDetailModal(ex)}
+                          className="border-b border-slate-800/70 hover:bg-[#121622] cursor-pointer text-sm transition-colors"
+                        >
+                          <td className="py-3 px-4 font-medium text-white">{ex.sheet_name}</td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">
+                              {ex.batch_name}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-300 text-xs">{ex.exam_type}</td>
+                          <td className="py-3 px-4 text-slate-400 whitespace-nowrap text-xs">{ex.exam_date}</td>
+                          <td className="py-3 px-4 text-slate-300 text-xs">
+                            <strong>{ex.selected_count}</strong> / {ex.target_count}
+                          </td>
+                          <td className="py-3 px-4">
+                            {(() => {
+                              const st = getExamLifecycleStatus(ex);
+                              if (st === 'COMPLETED') {
+                                return (
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                    Completed
+                                  </span>
+                                );
+                              }
+                              if (st === 'PENDING') {
+                                return (
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                    Pending
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                                  Upcoming
+                                </span>
+                              );
+                            })()}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openExamDetailModal(ex);
+                              }}
+                              className="px-3 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-xs font-semibold"
+                            >
+                              View Exam
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Exam Coordinators Detail Modal */}
+      {examDetailTarget && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setExamDetailTarget(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-4 pb-4 border-b border-slate-800">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-400">
+                  Exam Overview
+                </div>
+                <h3 className="font-display text-lg font-bold text-white mt-0.5">{examDetailTarget.sheet_name}</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {examBadge(examDetailTarget.status)}
+                {examDetailTarget.spreadsheet_url && (
+                  <a
+                    href={examDetailTarget.spreadsheet_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                  >
+                    Open Sheet &#8599;
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+              <div className="rounded-xl bg-[#121622] border border-slate-800 p-3.5">
+                <div className="text-[11px] text-slate-400 uppercase font-semibold">Exam Date</div>
+                <div className="text-sm font-bold text-white mt-1">{examDetailTarget.exam_date}</div>
+              </div>
+              <div className="rounded-xl bg-[#121622] border border-slate-800 p-3.5">
+                <div className="text-[11px] text-slate-400 uppercase font-semibold">Batch &amp; Type</div>
+                <div className="text-sm font-bold text-white mt-1">
+                  {examDetailTarget.batch_name} &bull; Foundation {examDetailTarget.exam_type}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#121622] border border-slate-800 p-3.5">
+                <div className="text-[11px] text-slate-400 uppercase font-semibold">Total Coordinators</div>
+                <div className="text-sm font-bold text-indigo-300 mt-1">
+                  {loadingExamDetail ? '...' : `${examDetailCoords.length} / ${examDetailTarget.target_count}`}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+              List of Coordinators ({examDetailCoords.length})
+            </div>
+
+            {loadingExamDetail ? (
+              <div className="py-10 text-center text-slate-400 text-sm">Loading coordinators...</div>
+            ) : examDetailCoords.length === 0 ? (
+              <div className="py-10 text-center text-slate-500 text-sm rounded-xl border border-slate-800 bg-[#121622]/40">
+                No coordinators assigned to this exam yet.
+              </div>
+            ) : (
+              <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-800">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#121622] text-[11px] uppercase tracking-wider text-slate-400 sticky top-0">
+                    <tr>
+                      <th className="py-2.5 px-4">Slot</th>
+                      <th className="py-2.5 px-4">Coordinator</th>
+                      <th className="py-2.5 px-4">Batch</th>
+                      <th className="py-2.5 px-4 text-right">Sheet Access</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {examDetailCoords.map((ec, idx) => (
+                      <tr key={ec.id} className="border-b border-slate-800/60 last:border-0 text-sm">
+                        <td className="py-2.5 px-4 text-xs text-slate-400">
+                          #{ec.slot_order > 0 ? ec.slot_order : idx + 1}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="font-medium text-white">{ec.name}</div>
+                          <div className="text-xs text-slate-400">{ec.email}</div>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">
+                            {ec.batch_name || '—'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right">
+                          {ec.access_granted ? (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                              Shared
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                              {ec.rsvp_status}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end">
+              <button
+                onClick={() => setExamDetailTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-300"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Student Review Feedback Modal */}
+      {reviewDetailTarget && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setReviewDetailTarget(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white">{reviewDetailTarget.student_name}</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Coordinator: {reviewDetailTarget.coordinator_name || 'Unassigned'}
+                </p>
+              </div>
+              <button
+                onClick={() => setReviewDetailTarget(null)}
+                className="text-slate-400 hover:text-white text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div className="rounded-lg bg-[#121622] border border-slate-800 p-3">
+                <div className="text-slate-400">Theory</div>
+                <div className="text-white font-semibold mt-0.5">{reviewDetailTarget.theory_score ?? '—'}</div>
+              </div>
+              <div className="rounded-lg bg-[#121622] border border-slate-800 p-3">
+                <div className="text-slate-400">Practical</div>
+                <div className="text-white font-semibold mt-0.5">{reviewDetailTarget.practical_score ?? '—'}</div>
+              </div>
+              <div className="rounded-lg bg-[#121622] border border-slate-800 p-3">
+                <div className="text-slate-400">Result</div>
+                <div className="text-white font-semibold mt-0.5">{reviewDetailTarget.result || 'Pending'}</div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-slate-300">Questions Asked</div>
+              <div className="rounded-lg bg-[#121622] border border-slate-800 p-3 text-xs text-slate-300 whitespace-pre-wrap min-h-[56px]">
+                {reviewDetailTarget.questions_asked || 'No questions recorded yet.'}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-slate-300">Coordinator Feedback</div>
+              <div className="rounded-lg bg-[#121622] border border-slate-800 p-3 text-xs text-slate-300 whitespace-pre-wrap min-h-[56px]">
+                {reviewDetailTarget.feedback || 'No feedback submitted yet.'}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                onClick={() => setReviewDetailTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-300"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Exam Confirmation Modal */}
+      {deleteExamTarget && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !deletingExam && setDeleteExamTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white">Delete Exam</h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Are you sure you want to delete <strong className="text-white">{deleteExamTarget.sheet_name}</strong>? This will also remove its coordinator assignments and student reviews.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deletingExam}
+                onClick={() => setDeleteExamTarget(null)}
+                className="text-slate-400 hover:text-white text-sm"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingExam}
+                onClick={() => setDeleteExamTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingExam}
+                onClick={handleDeleteExam}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white"
+              >
+                {deletingExam ? 'Deleting...' : 'Delete Exam'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Details Modal */}
+      {detailTarget && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDetailTarget(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-display text-lg font-bold text-white">Coordinator Details</h3>
+              <StatusBadge status={detailTarget.status} />
+            </div>
+            <div className="space-y-2 text-sm text-slate-300">
+              <div>
+                <span className="text-slate-500">Name:</span> <strong>{detailTarget.name}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Email:</span> {detailTarget.email}
+              </div>
+              <div>
+                <span className="text-slate-500">Phone:</span> {detailTarget.phone}
+              </div>
+              <div>
+                <span className="text-slate-500">Batch:</span> {detailTarget.batch_name || '—'}
+              </div>
+              <div>
+                <span className="text-slate-500">Type:</span> {detailTarget.registration_type}
+              </div>
+              {detailTarget.on_hold && (
+                <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-500/30 text-amber-200 text-xs">
+                  <strong>On Hold:</strong> {detailTarget.hold_reason}
+                </div>
+              )}
+              {detailTarget.rejection_reason && (
+                <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs">
+                  <strong>Rejection Reason:</strong> {detailTarget.rejection_reason}
+                </div>
+              )}
+            </div>
+            <div className="mt-6 flex justify-end">
+              <button
+                onClick={() => setDetailTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Modal */}
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setRejectTarget(null)}
+        >
+          <form
+            onSubmit={handleRejectSubmit}
+            className="w-full max-w-lg rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-lg font-bold text-white mb-1">Reject Application</h3>
+            <p className="text-xs text-slate-400 mb-4">{rejectTarget.name}</p>
+            <textarea
+              rows={3}
+              required
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Enter rejection reason..."
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white"
+              >
+                {submitting ? 'Rejecting...' : 'Confirm Reject'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Hold Modal */}
+      {holdTarget && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setHoldTarget(null)}
+        >
+          <form
+            onSubmit={handleHoldSubmit}
+            className="w-full max-w-lg rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-lg font-bold text-white mb-1">Put Coordinator on Hold</h3>
+            <p className="text-xs text-slate-400 mb-4">{holdTarget.name}</p>
+            <textarea
+              rows={3}
+              required
+              value={holdReason}
+              onChange={(e) => setHoldReason(e.target.value)}
+              placeholder="Enter hold reason..."
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-sm text-white"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setHoldTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-xs font-semibold text-white"
+              >
+                {submitting ? 'Saving...' : 'Confirm Hold'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};
