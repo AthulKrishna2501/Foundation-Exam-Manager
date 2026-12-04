@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"coordinator-platform/internal/auth"
-	"coordinator-platform/internal/httputil"
+	"coordinator-platform/internal/views"
 	"coordinator-platform/internal/models"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -75,7 +75,7 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 		if len(kept) >= rl.limit {
 			rl.buckets[ip] = kept
 			rl.mu.Unlock()
-			httputil.Error(w, http.StatusTooManyRequests, "Too many requests. Please try again shortly.")
+			views.Error(w, http.StatusTooManyRequests, "Too many requests. Please try again shortly.")
 			return
 		}
 		rl.buckets[ip] = append(kept, now)
@@ -103,14 +103,14 @@ func Authenticate(pool *pgxpool.Pool, jwtSecret string) func(http.Handler) http.
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := r.Header.Get("Authorization")
 			if !strings.HasPrefix(authHeader, "Bearer ") {
-				httputil.Error(w, http.StatusUnauthorized, "Missing or invalid authorization token.")
+				views.Error(w, http.StatusUnauthorized, "Missing or invalid authorization token.")
 				return
 			}
 
 			tokenStr := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 			claims, err := auth.ParseToken(tokenStr, jwtSecret)
 			if err != nil {
-				httputil.Error(w, http.StatusUnauthorized, "Invalid or expired token.")
+				views.Error(w, http.StatusUnauthorized, "Invalid or expired token.")
 				return
 			}
 
@@ -123,7 +123,7 @@ func Authenticate(pool *pgxpool.Pool, jwtSecret string) func(http.Handler) http.
 				WHERE u.id = $1
 			`, claims.UserID).Scan(&user.ID, &user.Role, &appStatus, &rejectionReason)
 			if err != nil {
-				httputil.Error(w, http.StatusUnauthorized, "User account not found.")
+				views.Error(w, http.StatusUnauthorized, "User account not found.")
 				return
 			}
 
@@ -144,7 +144,7 @@ func RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, ok := auth.UserFromContext(r.Context())
 		if !ok || user.Role != models.RoleAdmin {
-			httputil.Error(w, http.StatusForbidden, "Admin access required.")
+			views.Error(w, http.StatusForbidden, "Admin access required.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -156,11 +156,11 @@ func RequireApprovedCoordinator(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, ok := auth.UserFromContext(r.Context())
 		if !ok || user.Role != models.RoleCoordinator {
-			httputil.Error(w, http.StatusForbidden, "Coordinator access required.")
+			views.Error(w, http.StatusForbidden, "Coordinator access required.")
 			return
 		}
 		if user.Status != models.StatusApproved {
-			httputil.JSON(w, http.StatusForbidden, map[string]string{
+			views.JSON(w, http.StatusForbidden, map[string]string{
 				"error":            "Your coordinator account is not approved yet.",
 				"status":           user.Status,
 				"rejection_reason": user.RejectionReason,
