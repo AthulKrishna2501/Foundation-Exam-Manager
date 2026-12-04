@@ -207,3 +207,53 @@ func (m *ReviewModel) Evaluate(ctx context.Context, reviewID, coordID string, th
 	`, coordID, "Evaluated "+studentName+" ("+result+")")
 	return nil
 }
+
+func (m *ReviewModel) AdminUpdate(
+	ctx context.Context,
+	reviewID, coordinatorID, studentName, meetLink string,
+	theoryScore, practicalScore *int,
+	practicalStartTime, practicalEndTime, recordingLink, result, questionsAsked, feedback, status string,
+) error {
+	tag, err := m.Pool.Exec(ctx, `
+		UPDATE student_reviews
+		SET
+			coordinator_id = $1,
+			student_name = $2,
+			meet_link = $3,
+			theory_score = $4,
+			practical_score = $5,
+			practical_start_time = $6,
+			practical_end_time = $7,
+			recording_link = $8,
+			result = $9,
+			questions_asked = $10,
+			feedback = $11,
+			status = $12,
+			evaluated_at = CASE WHEN $12 = 'COMPLETED' THEN COALESCE(evaluated_at, NOW()) ELSE NULL END,
+			updated_at = NOW()
+		WHERE id = $13
+	`,
+		coordinatorID, studentName, meetLink,
+		theoryScore, practicalScore,
+		practicalStartTime, practicalEndTime, recordingLink,
+		result, questionsAsked, feedback, status, reviewID,
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (m *ReviewModel) Delete(ctx context.Context, reviewID string) error {
+	tag, err := m.Pool.Exec(ctx, `DELETE FROM student_reviews WHERE id = $1`, reviewID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

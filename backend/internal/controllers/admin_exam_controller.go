@@ -226,3 +226,33 @@ func (c *AdminController) LiveExams(ctx *fiber.Ctx) error {
 	}
 	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"live_exams": list})
 }
+
+type assignCoordQuestionSetRequest struct {
+	QuestionSetID string `json:"question_set_id"`
+}
+
+func (c *AdminController) AssignCoordinatorQuestionSet(ctx *fiber.Ctx) error {
+	examID := ctx.Params("id")
+	userID := ctx.Params("userId")
+	if !validation.IsValidUUID(examID) || !validation.IsValidUUID(userID) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid exam or coordinator ID.")
+	}
+
+	var req assignCoordQuestionSetRequest
+	if err := views.DecodeJSON(ctx, &req); err != nil {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid request payload.")
+	}
+	qsID := validation.SanitizeText(req.QuestionSetID)
+	if qsID != "" && !validation.IsValidUUID(qsID) {
+		return views.Error(ctx, fiber.StatusBadRequest, "Invalid question_set_id.")
+	}
+
+	if err := c.QuestionSets.AssignSpecificToCoordinator(ctx.UserContext(), examID, userID, qsID); err != nil {
+		if errors.Is(err, models.ErrNotFound) {
+			return views.Error(ctx, fiber.StatusNotFound, "Coordinator assignment not found for this exam.")
+		}
+		return views.Error(ctx, fiber.StatusInternalServerError, "Failed to assign question set.")
+	}
+
+	return views.JSON(ctx, fiber.StatusOK, fiber.Map{"ok": true})
+}

@@ -66,6 +66,22 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   const [examReviewsPage, setExamReviewsPage] = useState(1);
   const [examReviews, setExamReviews] = useState<StudentReview[]>([]);
   const [reviewSearch, setReviewSearch] = useState('');
+  const [addCoordUserId, setAddCoordUserId] = useState('');
+  const [allQuestionSets, setAllQuestionSets] = useState<QuestionSet[]>([]);
+  const [editReviewTarget, setEditReviewTarget] = useState<StudentReview | null>(null);
+  const [editRevCoordId, setEditRevCoordId] = useState('');
+  const [editRevStudentName, setEditRevStudentName] = useState('');
+  const [editRevMeetLink, setEditRevMeetLink] = useState('');
+  const [editRevTheory, setEditRevTheory] = useState('');
+  const [editRevPractical, setEditRevPractical] = useState('');
+  const [editRevStartTime, setEditRevStartTime] = useState('');
+  const [editRevEndTime, setEditRevEndTime] = useState('');
+  const [editRevRecording, setEditRevRecording] = useState('');
+  const [editRevResult, setEditRevResult] = useState<'PENDING' | 'PASS' | 'FAIL'>('PENDING');
+  const [editRevStatus, setEditRevStatus] = useState<'PENDING' | 'COMPLETED'>('PENDING');
+  const [editRevQuestions, setEditRevQuestions] = useState('');
+  const [editRevFeedback, setEditRevFeedback] = useState('');
+  const [savingEditReview, setSavingEditReview] = useState(false);
   const [liveExams, setLiveExams] = useState<LiveExamProgress[]>([]);
   const [liveSearch, setLiveSearch] = useState('');
   const [studentNamesInput, setStudentNamesInput] = useState('');
@@ -294,6 +310,9 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
     loadAll(filter, debouncedSearch);
     apiRequest<{ batches: Batch[] }>('/batches')
       .then((res) => setBatches(res.batches || []))
+      .catch(() => {});
+    apiRequest<{ question_sets: QuestionSet[] }>('/admin/question-sets?page=1&limit=50')
+      .then((res) => setAllQuestionSets(res.question_sets || []))
       .catch(() => {});
   }, []);
 
@@ -611,15 +630,93 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
   }
 
   async function handleMarkCompleted(examId: string) {
+    await handleUpdateExamStatus(examId, 'COMPLETED');
+  }
+
+  async function handleUpdateExamStatus(examId: string, status: Exam['status']) {
     try {
       await apiRequest(`/admin/exams/${examId}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: 'COMPLETED' }),
+        body: JSON.stringify({ status }),
       });
-      onToast('Exam marked as completed.', 'success');
+      onToast(`Exam status updated to ${status.replace(/_/g, ' ')}.`, 'success');
       await loadExams();
     } catch (err: any) {
       onToast(err.message, 'error');
+    }
+  }
+
+  async function handleAssignCoordQuestionSet(userId: string, questionSetId: string) {
+    if (!activeExam) return;
+    try {
+      await apiRequest(`/admin/exams/${activeExam.id}/coordinators/${userId}/question-set`, {
+        method: 'PATCH',
+        body: JSON.stringify({ question_set_id: questionSetId }),
+      });
+      onToast('Question set updated for coordinator.', 'success');
+      await loadExamCoords(activeExam.id);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to update question set.', 'error');
+    }
+  }
+
+  function openEditReviewModal(rev: StudentReview) {
+    setEditReviewTarget(rev);
+    setEditRevCoordId(rev.coordinator_id);
+    setEditRevStudentName(rev.student_name);
+    setEditRevMeetLink(rev.meet_link || '');
+    setEditRevTheory(rev.theory_score !== null ? String(rev.theory_score) : '');
+    setEditRevPractical(rev.practical_score !== null ? String(rev.practical_score) : '');
+    setEditRevStartTime(rev.practical_start_time || '');
+    setEditRevEndTime(rev.practical_end_time || '');
+    setEditRevRecording(rev.recording_link || '');
+    setEditRevResult(rev.result || 'PENDING');
+    setEditRevStatus(rev.status || 'PENDING');
+    setEditRevQuestions(rev.questions_asked || '');
+    setEditRevFeedback(rev.feedback || '');
+  }
+
+  async function handleSaveAdminReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editReviewTarget || !activeExam) return;
+    setSavingEditReview(true);
+    try {
+      await apiRequest(`/admin/reviews/${editReviewTarget.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          coordinator_id: editRevCoordId,
+          student_name: editRevStudentName.trim(),
+          meet_link: editRevMeetLink.trim(),
+          theory_score: editRevTheory.trim() === '' ? null : parseInt(editRevTheory, 10) || 0,
+          practical_score: editRevPractical.trim() === '' ? null : parseInt(editRevPractical, 10) || 0,
+          practical_start_time: editRevStartTime.trim(),
+          practical_end_time: editRevEndTime.trim(),
+          recording_link: editRevRecording.trim(),
+          result: editRevResult,
+          status: editRevStatus,
+          questions_asked: editRevQuestions,
+          feedback: editRevFeedback,
+        }),
+      });
+      setEditReviewTarget(null);
+      onToast('Student review updated!', 'success');
+      await loadExamReviews(activeExam.id);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to update student review.', 'error');
+    } finally {
+      setSavingEditReview(false);
+    }
+  }
+
+  async function handleDeleteAdminReview(reviewId: string, studentName: string) {
+    if (!activeExam) return;
+    try {
+      await apiRequest(`/admin/reviews/${reviewId}`, { method: 'DELETE' });
+      setEditReviewTarget(null);
+      onToast(`Removed ${studentName} from exam reviews.`, 'success');
+      await loadExamReviews(activeExam.id);
+    } catch (err: any) {
+      onToast(err.message || 'Failed to delete student review.', 'error');
     }
   }
 
@@ -1306,7 +1403,19 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                           {activeExam.status !== 'FULLY_STAFFED' && examBadge(activeExam.status)}
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label="Update exam status"
+                          value={activeExam.status}
+                          onChange={(e) => handleUpdateExamStatus(activeExam.id, e.target.value as Exam['status'])}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#121622] border border-slate-700 text-xs font-semibold text-slate-200"
+                        >
+                          <option value="OPEN">OPEN</option>
+                          <option value="PUBLISHED">PUBLISHED</option>
+                          <option value="READY_FOR_APPROVAL">READY FOR APPROVAL</option>
+                          <option value="SHARED">SHARED</option>
+                          <option value="COMPLETED">COMPLETED</option>
+                        </select>
                         {activeExam.status === 'OPEN' && (
                           <button
                             onClick={() => handlePublishExam(activeExam.id)}
@@ -1376,12 +1485,38 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                         2. Interested Coordinators ({interestedExamCoords.length})
                       </div>
                       <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <select
+                          value={addCoordUserId}
+                          onChange={(e) => setAddCoordUserId(e.target.value)}
+                          className="w-full sm:w-52 px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-slate-200"
+                        >
+                          <option value="">+ Add coordinator...</option>
+                          {approvedCoordinators
+                            .filter((c) => !c.on_hold && !assignedMap[c.id])
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} ({c.batch_name || 'No Batch'})
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!addCoordUserId}
+                          onClick={async () => {
+                            if (!addCoordUserId) return;
+                            await handleToggleExamCoord(addCoordUserId, true);
+                            setAddCoordUserId('');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-xs font-semibold text-white"
+                        >
+                          Add
+                        </button>
                         <input
                           type="text"
                           placeholder="Search interested coordinator..."
                           value={coordSearch}
                           onChange={(e) => setCoordSearch(e.target.value)}
-                          className="w-full sm:w-64 px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                          className="w-full sm:w-52 px-3 py-1.5 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
                         />
                       </div>
                     </div>
@@ -1422,12 +1557,24 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                                   </td>
                                   <td className="py-2.5 px-4">
                                     <div className="font-medium text-white">{ec.name}</div>
-                                    <div className="text-xs text-slate-400 flex items-center gap-2">
+                                    <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
                                       <span>{ec.email}</span>
-                                      {ec.question_set_name && (
-                                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold">
-                                          {ec.question_set_name}
-                                        </span>
+                                      {allQuestionSets.length > 0 && (
+                                        <select
+                                          aria-label={`Question set for ${ec.name}`}
+                                          value={
+                                            allQuestionSets.find((qs) => qs.name === ec.question_set_name)?.id || ''
+                                          }
+                                          onChange={(e) => handleAssignCoordQuestionSet(ec.user_id, e.target.value)}
+                                          className="px-1.5 py-0.5 rounded bg-[#0d1017] border border-indigo-500/30 text-indigo-300 text-[10px] font-semibold"
+                                        >
+                                          <option value="">No Question Set</option>
+                                          {allQuestionSets.map((qs) => (
+                                            <option key={qs.id} value={qs.id}>
+                                              {qs.name}
+                                            </option>
+                                          ))}
+                                        </select>
                                       )}
                                     </div>
                                   </td>
@@ -1675,7 +1822,14 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
                                         : 'PENDING'}
                                     </span>
                                   </td>
-                                  <td className="py-2.5 px-3 text-right">
+                                  <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditReviewModal(rev)}
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-[11px] font-semibold text-indigo-300"
+                                    >
+                                      Edit / Reassign
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => setReviewDetailTarget(rev)}
@@ -1942,6 +2096,205 @@ export const AdminDashboard: React.FC<Props> = ({ user, onLogout, onToast }) => 
           </div>
         )}
       </main>
+
+      {/* Admin Edit / Reassign Student Review Modal */}
+      {editReviewTarget && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !savingEditReview && setEditReviewTarget(null)}
+        >
+          <form
+            onSubmit={handleSaveAdminReview}
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0d1017] border border-slate-800 p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-400">
+                  Admin Review Control
+                </div>
+                <h3 className="text-base font-bold text-white mt-0.5">
+                  Edit / Reassign: {editReviewTarget.student_name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={savingEditReview}
+                onClick={() => setEditReviewTarget(null)}
+                className="text-slate-400 hover:text-white text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Student Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editRevStudentName}
+                  onChange={(e) => setEditRevStudentName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Assigned Coordinator (Reassign)</label>
+                <select
+                  required
+                  value={editRevCoordId}
+                  onChange={(e) => setEditRevCoordId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                >
+                  {approvedCoordinators.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.batch_name || 'No Batch'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Google Meet Link</label>
+                <input
+                  type="url"
+                  value={editRevMeetLink}
+                  onChange={(e) => setEditRevMeetLink(e.target.value)}
+                  placeholder="https://meet.google.com/..."
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Meeting Recording Link</label>
+                <input
+                  type="url"
+                  value={editRevRecording}
+                  onChange={(e) => setEditRevRecording(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Theory Score</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editRevTheory}
+                  onChange={(e) => setEditRevTheory(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Practical Score</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editRevPractical}
+                  onChange={(e) => setEditRevPractical(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Result</label>
+                <select
+                  value={editRevResult}
+                  onChange={(e) => setEditRevResult(e.target.value as 'PENDING' | 'PASS' | 'FAIL')}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                >
+                  <option value="PENDING">PENDING</option>
+                  <option value="PASS">PASS</option>
+                  <option value="FAIL">FAIL</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Status</label>
+                <select
+                  value={editRevStatus}
+                  onChange={(e) => setEditRevStatus(e.target.value as 'PENDING' | 'COMPLETED')}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                >
+                  <option value="PENDING">PENDING</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Practical Start Time</label>
+                <input
+                  type="time"
+                  value={editRevStartTime}
+                  onChange={(e) => setEditRevStartTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Practical End Time</label>
+                <input
+                  type="time"
+                  value={editRevEndTime}
+                  onChange={(e) => setEditRevEndTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Questions Asked</label>
+              <textarea
+                rows={2}
+                value={editRevQuestions}
+                onChange={(e) => setEditRevQuestions(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Coordinator Feedback</label>
+              <textarea
+                rows={2}
+                value={editRevFeedback}
+                onChange={(e) => setEditRevFeedback(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#121622] border border-slate-800 text-xs text-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                disabled={savingEditReview}
+                onClick={() => handleDeleteAdminReview(editReviewTarget.id, editReviewTarget.student_name)}
+                className="px-3.5 py-2 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-xs font-semibold text-rose-300"
+              >
+                Delete Student
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingEditReview}
+                  onClick={() => setEditReviewTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditReview}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white"
+                >
+                  {savingEditReview ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Create New Exam Modal */}
       {createExamModalOpen && (

@@ -256,3 +256,18 @@ func (m *QuestionSetModel) ListForCoordinator(ctx context.Context, coordID strin
 	}
 	return list, nil
 }
+
+func (m *QuestionSetModel) AssignSpecificToCoordinator(ctx context.Context, examID, userID, questionSetID string) error {
+	tag, err := m.Pool.Exec(ctx, `
+		UPDATE exam_coordinators
+		SET question_set_id = NULLIF($1, '')::uuid
+		WHERE exam_id = $2 AND user_id = $3
+	`, questionSetID, examID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
