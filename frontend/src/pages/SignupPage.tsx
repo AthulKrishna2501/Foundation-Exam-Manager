@@ -45,6 +45,7 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -294,15 +295,6 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                       className="w-full px-3.5 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                     />
                   </div>
-                  {phone.length > 0 && !phoneValid && (
-                    <p className="text-[11px] text-amber-400 mt-1">
-                      Enter{' '}
-                      {selectedCountry.minDigits === selectedCountry.maxDigits
-                        ? selectedCountry.minDigits
-                        : `${selectedCountry.minDigits}–${selectedCountry.maxDigits}`}{' '}
-                      digits ({phone.length}/{selectedCountry.maxDigits})
-                    </p>
-                  )}
                 </div>
               </div>
 
@@ -420,15 +412,26 @@ export const SignupPage: React.FC<Props> = ({ batches, onSuccess, onGoLogin, onT
                   <label className="block text-slate-300 text-xs font-medium mb-1">
                     Confirm Password <span className="text-rose-400">*</span>
                   </label>
-                  <input
-                    type={showPass ? 'text' : 'password'}
-                    minLength={8}
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Confirm password"
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showConfirmPass ? 'text' : 'password'}
+                      minLength={8}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Confirm password"
+                      className="w-full px-3.5 pr-10 py-2.5 rounded-lg bg-[#121622] border border-slate-800 text-slate-100 text-sm placeholder:text-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPass(!showConfirmPass)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+                    >
+                      <span className="material-symbols-outlined text-lg">
+                        {showConfirmPass ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
