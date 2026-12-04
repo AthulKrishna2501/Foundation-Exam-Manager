@@ -222,7 +222,7 @@ func (m *QuestionSetModel) AssignShuffledToExam(ctx context.Context, examID stri
 func (m *QuestionSetModel) ListForCoordinator(ctx context.Context, coordID string) ([]CoordinatorQuestionSet, error) {
 	rows, err := m.Pool.Query(ctx, `
 		SELECT
-			e.id, e.sheet_name, TO_CHAR(e.exam_date, 'YYYY-MM-DD'), e.spreadsheet_url,
+			e.id, e.sheet_name, TO_CHAR(e.exam_date, 'YYYY-MM-DD'), e.status, e.spreadsheet_url,
 			qs.id, qs.name, qs.questions
 		FROM exam_coordinators ec
 		JOIN exams e ON e.id = ec.exam_id
@@ -243,7 +243,7 @@ func (m *QuestionSetModel) ListForCoordinator(ctx context.Context, coordID strin
 		var item CoordinatorQuestionSet
 		var rawJSON []byte
 		if err := rows.Scan(
-			&item.ExamID, &item.ExamName, &item.ExamDate, &item.SpreadsheetURL,
+			&item.ExamID, &item.ExamName, &item.ExamDate, &item.ExamStatus, &item.SpreadsheetURL,
 			&item.QuestionSetID, &item.QuestionSetName, &rawJSON,
 		); err != nil {
 			return nil, err

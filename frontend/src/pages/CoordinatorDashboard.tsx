@@ -20,6 +20,7 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
   const [examRequests, setExamRequests] = useState<CoordinatorExamRequest[]>([]);
   const [reviews, setReviews] = useState<StudentReview[]>([]);
   const [assignedSets, setAssignedSets] = useState<CoordinatorQuestionSet[]>([]);
+  const [qsFilter, setQsFilter] = useState<'UPCOMING' | 'COMPLETED'>('UPCOMING');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
@@ -248,7 +249,12 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
           <nav className="flex lg:flex-col gap-2">
             {navBtn('dashboard', 'dashboard', 'Dashboard')}
             {navBtn('exams', 'assignment', 'Exams')}
-            {navBtn('question_sets', 'quiz', 'Question Sets', assignedSets.length || undefined)}
+            {navBtn(
+              'question_sets',
+              'quiz',
+              'Question Sets',
+              assignedSets.filter((qs) => qs.exam_status !== 'COMPLETED').length || undefined
+            )}
           </nav>
         </div>
 
@@ -616,24 +622,56 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
           </div>
         )}
 
-        {tab === 'question_sets' && (
+        {tab === 'question_sets' && (() => {
+          const upcomingSets = assignedSets.filter((qs) => qs.exam_status !== 'COMPLETED');
+          const completedSets = assignedSets.filter((qs) => qs.exam_status === 'COMPLETED');
+          const visibleSets = qsFilter === 'COMPLETED' ? completedSets : upcomingSets;
+          return (
           <div className="space-y-6">
-            <div>
-              <h1 className="font-display text-2xl font-bold text-white tracking-tight">
-                Question Sets &amp; Exam Sheets
-              </h1>
-              <p className="text-sm text-slate-400 mt-1">
-                Assigned question sets and Google Sheets shared with you after Admin approval.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl font-bold text-white tracking-tight">
+                  Question Sets &amp; Exam Sheets
+                </h1>
+                <p className="text-sm text-slate-400 mt-1">
+                  Assigned question sets and Google Sheets shared with you after Admin approval.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQsFilter('UPCOMING')}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                    qsFilter === 'UPCOMING'
+                      ? 'bg-indigo-600 border-indigo-500 text-white'
+                      : 'bg-[#121622] border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Upcoming ({upcomingSets.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQsFilter('COMPLETED')}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                    qsFilter === 'COMPLETED'
+                      ? 'bg-indigo-600 border-indigo-500 text-white'
+                      : 'bg-[#121622] border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Completed ({completedSets.length})
+                </button>
+              </div>
             </div>
 
-            {assignedSets.length === 0 ? (
+            {visibleSets.length === 0 ? (
               <div className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-12 text-center text-sm text-slate-500">
-                No question sets or exam sheets have been shared with you yet.
+                {qsFilter === 'UPCOMING'
+                  ? 'No upcoming question sets or exam sheets shared with you.'
+                  : 'No completed exam question sets yet.'}
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {assignedSets.map((qs) => (
+                {visibleSets.map((qs) => (
                   <div
                     key={`${qs.exam_id}-${qs.question_set_id}`}
                     className="rounded-2xl bg-[#0d1017] border border-slate-800/80 p-5 space-y-4"
@@ -693,7 +731,8 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </main>
 
       {/* Google Meet Link Modal */}
