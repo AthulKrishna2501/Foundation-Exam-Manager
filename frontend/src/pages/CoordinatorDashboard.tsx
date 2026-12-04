@@ -939,15 +939,18 @@ export const CoordinatorDashboard: React.FC<Props> = ({ user, onLogout, onToast 
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-300 mb-1">Result (Auto)</label>
+                <label className="block text-xs text-slate-300 mb-1">Result</label>
                 <div
-                  className={`w-full px-3 py-2 rounded-lg border text-sm font-semibold text-center ${
+                  className={`w-full px-3 py-2 rounded-lg border text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                     autoEvalResult === 'PASS'
                       ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                       : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
                   }`}
                 >
-                  {autoEvalResult === 'PASS' ? 'Pass' : 'Fail'}
+                  <span className="material-symbols-outlined text-[18px]">
+                    {autoEvalResult === 'PASS' ? 'check_circle' : 'cancel'}
+                  </span>
+                  <span>{autoEvalResult === 'PASS' ? 'Passed' : 'Failed'}</span>
                 </div>
               </div>
             </div>
